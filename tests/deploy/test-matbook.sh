@@ -2,9 +2,11 @@
 # Checks the ./matbook script: local-folder settings and a real SMB mount from a
 # throwaway Samba container. Uses its own project, port and settings files.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+[ -f matbook ] && [ -d tests/deploy ] || { echo "run from the repository root: bash tests/deploy/test-matbook.sh" >&2; exit 1; }
 id=$(python3 -c 'import uuid; print(uuid.uuid4().hex[:8])')
-work=$(mktemp -d)
+[ ! -e .tmp/deploy ] || { echo ".tmp/deploy exists; is another run active?" >&2; exit 1; }
+mkdir -p .tmp/deploy
+work=$PWD/.tmp/deploy
 samba=matbook-samba-$id
 export MATBOOK_PROJECT=matbook-deploy-$id MATBOOK_PORT=18081 MATBOOK_CODEX_DIR=$work/codex
 mkdir -p "$work/codex" "$work/share/Series" "$work/local/Course"
@@ -15,8 +17,8 @@ cleanup() {
   docker compose -p "$MATBOOK_PROJECT" down --volumes >/dev/null 2>&1 || true
   docker volume ls -q --filter "label=matbook.smb-test=$id" | xargs -r docker volume rm >/dev/null
   docker rm -f "$samba" >/dev/null 2>&1 || true
-  docker run --rm -v "$work:/w" alpine:3 rm -rf /w/share >/dev/null 2>&1 || true
-  rm -rf "$work"
+  docker run --rm -v "$work:/w" alpine:3 find /w/share -delete >/dev/null 2>&1 || true
+  rm -rf .tmp/deploy
 }
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -31,6 +33,23 @@ MATBOOK_VIDEO_DIR=$work/local
 EOF
 MATBOOK_ENV_FILE=$work/local.env ./matbook config | grep -q "source: $work/local" \
   || fail "local folder not mounted"
+
+# Values may be quoted and followed by comments, as Compose allows (also CRLF, export).
+printf 'MATBOOK_VIDEO_SOURCE=local   # where videos are\r\nexport MATBOOK_VIDEO_DIR="%s/local"   # folder, with comment\r\n' "$work" > "$work/commented.env"
+MATBOOK_ENV_FILE=$work/commented.env ./matbook config | grep -q "source: $work/local" \
+  || fail "commented local settings misread"
+cat > "$work/commented-smb.env" <<'EOF'
+MATBOOK_VIDEO_SOURCE=smb
+MATBOOK_SMB_SHARE="//127.0.0.1/videos/bjj"   # server, share and optional subfolder
+MATBOOK_SMB_USER=matbook                      # the SMB account
+MATBOOK_SMB_PASSWORD="p#ss word"              # a quoted # is part of the password
+EOF
+cfg=$(MATBOOK_ENV_FILE=$work/commented-smb.env ./matbook config) || fail "commented SMB settings rejected"
+grep -q 'device: //127.0.0.1/videos/bjj$' <<<"$cfg" || fail "share misread: $(grep device <<<"$cfg")"
+grep -q 'username=matbook,password=\*\*\*' <<<"$cfg" || fail "user misread"
+printf "MATBOOK_VIDEO_SOURCE=smb\nMATBOOK_SMB_SHARE=//127.0.0.1/videos/bjj\nMATBOOK_SMB_USER=matbook\nMATBOOK_SMB_PASSWORD='p#ss word'\n" > "$work/plain-smb.env"
+volume() { MATBOOK_ENV_FILE=$1 ./matbook config | grep -o 'matbook-smb-[0-9a-f]*' | head -1; }
+[ "$(volume "$work/commented-smb.env")" = "$(volume "$work/plain-smb.env")" ] || fail "password misread"
 
 # 2. Invalid settings fail clearly, before anything starts.
 printf 'MATBOOK_VIDEO_SOURCE=ftp\n' > "$work/bad.env"

@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # A unique project keeps fixtures, edits and cleanup separate from the owner database.
 set -euo pipefail
-cd "$(dirname "$0")"
+[ -f matbook ] && [ -f test.sh ] || { echo "run from the repository root: bash test.sh" >&2; exit 1; }
 project="matbook-check-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 dt() { docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.test.yaml --profile runner "$@"; }
 export MATBOOK_PORT=18080
 unset MATBOOK_RUNNER_TOKEN MATBOOK_PUBLIC_URL  # exercise the shared token file
-MATBOOK_CODEX_DIR=$(mktemp -d)  # the stand-in Codex needs no sign-in
+rm -rf .tmp/codex && mkdir -p .tmp/codex
+MATBOOK_CODEX_DIR=$PWD/.tmp/codex  # the stand-in Codex needs no sign-in
 export MATBOOK_CODEX_DIR MATBOOK_UID=$(id -u) MATBOOK_GID=$(id -g)
 MATBOOK_MEDIA_DIR=$(mktemp -d)
 export MATBOOK_MEDIA_DIR
-trap 'dt down --volumes; rm -rf "$MATBOOK_CODEX_DIR"; rm -f "$MATBOOK_MEDIA_DIR/Series/Training.mp4"; rmdir "$MATBOOK_MEDIA_DIR/Series" "$MATBOOK_MEDIA_DIR"' EXIT
+trap 'dt down --volumes; rm -rf .tmp/codex; rm -f "$MATBOOK_MEDIA_DIR/Series/Training.mp4"; rmdir "$MATBOOK_MEDIA_DIR/Series" "$MATBOOK_MEDIA_DIR"' EXIT
 mkdir "$MATBOOK_MEDIA_DIR/Series"
 chmod 755 "$MATBOOK_MEDIA_DIR" "$MATBOOK_MEDIA_DIR/Series"
 ffmpeg -v error -f lavfi -i testsrc2=size=320x240:rate=24 -f lavfi -i sine=frequency=300 -t 12 -threads 1 "$MATBOOK_MEDIA_DIR/Series/Training.mp4"

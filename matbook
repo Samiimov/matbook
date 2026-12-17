@@ -16,13 +16,25 @@ ENV_FILE=${MATBOOK_ENV_FILE:-matbook.env}
 die() { echo "matbook: $*" >&2; exit 1; }
 [ -f "$ENV_FILE" ] || die "settings file $ENV_FILE not found. Copy matbook.env.example to matbook.env and edit it."
 
-# Read one setting without executing the file: last KEY=value line, optional quotes.
+# Read one setting without executing the file, the way Compose reads env files:
+# the last KEY=value line (optional "export "), quotes removed, and for unquoted
+# values a trailing " # comment" dropped. Windows line endings are tolerated.
 setting() {
-  local line
-  line=$(grep -E "^[[:space:]]*$1=" "$ENV_FILE" | tail -n 1 || true)
-  line=${line#*=}
-  if [[ $line == \"*\" || $line == \'*\' ]]; then line=${line:1:${#line}-2}; fi
-  printf '%s' "$line"
+  local line value
+  local double='^"(([^"\\]|\\.)*)"' single="^'([^']*)'"
+  line=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" | tail -n 1 | tr -d '\r' || true)
+  value=${line#*=}
+  value=${value#"${value%%[![:space:]]*}"}  # leading spaces
+  if [[ $value =~ $double ]]; then
+    value=${BASH_REMATCH[1]}
+    value=${value//\\\"/\"}  # \" inside double quotes
+  elif [[ $value =~ $single ]]; then
+    value=${BASH_REMATCH[1]}
+  else
+    value=${value%%[[:space:]]#*}             # " # comment"
+    value=${value%"${value##*[![:space:]]}"}  # trailing spaces
+  fi
+  printf '%s' "$value"
 }
 
 project_setting=$(setting MATBOOK_PROJECT)
