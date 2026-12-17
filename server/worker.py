@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -142,12 +143,27 @@ def extract(conn, row, root, output):
             clip.unlink(missing_ok=True)
 
 
-def run_one(database, root, output) -> bool:
-    # Session-level advisory lock spans FFmpeg without holding a SQL transaction.
+@contextmanager
+def locked(database):
+    """Yield a connection holding the single media lock, or None if another worker has it.
+
+    The session-level advisory lock spans FFmpeg without holding a SQL transaction.
+    """
     with psycopg.connect(database, autocommit=True, row_factory=dict_row) as conn:
         if not conn.execute(
             "SELECT pg_try_advisory_lock(782041) AS acquired"
         ).fetchone()["acquired"]:
+            yield None
+            return
+        try:
+            yield conn
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(782041)")
+
+
+def run_one(database, root, output) -> bool:
+    with locked(database) as conn:
+        if conn is None:
             return False
         # Any running row left without the lock was interrupted. Its outputs are not yet visible.
         row = conn.execute("""UPDATE excerpts SET status='running' WHERE id=(
@@ -159,7 +175,160 @@ def run_one(database, root, output) -> bool:
         return True
 
 
+def has_audio(path: Path) -> bool:
+    streams = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            FORMATS[path.suffix.lower()],
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        stderr=subprocess.DEVNULL,
+        timeout=20,
+    )
+    return bool(streams.strip())
+
+
+def extract_audio(source: Path, dest: Path, start_ms: int, length_ms: int):
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-threads",
+            "2",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            FORMATS[source.suffix.lower()],
+            "-ss",
+            str(start_ms / 1000),
+            "-i",
+            str(source),
+            "-t",
+            str(length_ms / 1000),
+            "-map",
+            "0:a:0",
+            "-vn",
+            "-sn",
+            "-dn",
+            "-map_metadata",
+            "-1",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "flac",
+            str(dest),
+        ],
+        check=True,
+        timeout=300,
+        stderr=subprocess.DEVNULL,
+    )
+    if not dest.is_file() or not dest.stat().st_size:
+        raise ValueError("Missing audio")
+
+
+def prepare(conn, row, root, output):
+    key = row["id"]
+    final = output / "analysis" / str(key)
+    work = output / "analysis" / f".{key}.tmp"
+
+    def finish(status, error=None):
+        return (
+            conn.execute(
+                "UPDATE analyses SET status=%s,error=%s WHERE id=%s AND status='preparing'",
+                (status, error, key),
+            ).rowcount
+            == 1
+        )
+
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        source = media.original(root, row["name"], row["video_id"])
+        if not source:
+            finish("blocked", "Source missing or changed. Select it again.")
+            return
+        if shutil.disk_usage(output).free < 256 * 1024**2:
+            finish("blocked", "Not enough free space for analysis.")
+            return
+        if row["end_ms"] > duration(source) * 1000:
+            finish("failed", "The section ends after the video. Choose an earlier end.")
+            return
+        if not has_audio(source):
+            finish("failed", "This video has no audio track.")
+            return
+        work.mkdir(parents=True)
+        extract_audio(
+            source,
+            work / "audio.flac",
+            row["start_ms"],
+            row["end_ms"] - row["start_ms"],
+        )
+        from .analysis import still_times
+
+        for at in still_times(row["start_ms"], row["end_ms"]):
+            render(source, work / f"still-{at}.jpg", at)
+        shutil.rmtree(final, ignore_errors=True)
+        work.rename(final)
+        if not finish("waiting"):
+            shutil.rmtree(final, ignore_errors=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        finish("failed", "Cannot prepare the section. Check the file and disk space.")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def prepare_one(database, root, output) -> bool:
+    with locked(database) as conn:
+        if conn is None:
+            return False
+        row = conn.execute(
+            "SELECT * FROM analyses WHERE status='preparing' ORDER BY created_at LIMIT 1"
+        ).fetchone()
+        if not row:
+            return False
+        (output / "analysis").mkdir(exist_ok=True)
+        prepare(conn, row, root, output)
+        return True
+
+
+def publish_one(database, root, output) -> bool:
+    """Publish one job whose step media has settled. No FFmpeg, so no media lock."""
+    from .analysis import publish
+
+    with psycopg.connect(database, row_factory=dict_row) as conn:
+        for row in conn.execute(
+            """SELECT * FROM analyses WHERE status='creating-media' AND published_at IS NULL
+               ORDER BY created_at FOR UPDATE SKIP LOCKED"""
+        ).fetchall():
+            if publish(conn, row):
+                return True
+    return False
+
+
+def work_one(database, root, output) -> bool:
+    return (
+        run_one(database, root, output)
+        or prepare_one(database, root, output)
+        or publish_one(database, root, output)
+    )
+
+
 if __name__ == "__main__":
     while True:
-        if not run_one(db.DATABASE, media.ROOT, media.OUTPUT):
+        if not work_one(db.DATABASE, media.ROOT, media.OUTPUT):
             time.sleep(2)

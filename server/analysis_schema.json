@@ -1,0 +1,40 @@
+{
+  "$comment": "Matbook AI draft result, version 1. Shared by the runner (codex --output-schema) and the server. Limits (5 techniques, 30 steps, 10 questions) are enforced by the server.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["techniques"],
+  "properties": {
+    "techniques": {
+      "type": "array",
+      "description": "At most 5 distinct techniques taught in the section. Empty if none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "position", "role", "tags", "steps"],
+        "properties": {
+          "name": {"type": "string", "description": "Technique name in English"},
+          "position": {"type": "string", "description": "Starting position, e.g. Half Guard"},
+          "role": {"type": "string", "enum": ["top", "bottom"]},
+          "tags": {"type": "array", "items": {"type": "string"}, "description": "Single-word tags, preferring the existing vocabulary"},
+          "steps": {
+            "type": "array",
+            "description": "At most 30 ordered steps",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cue", "detail", "startSec", "endSec", "stillSec", "uncertain"],
+              "properties": {
+                "cue": {"type": "string", "description": "Short instruction"},
+                "detail": {"type": "string", "description": "Supporting detail taken from the transcript or stills"},
+                "startSec": {"type": "number", "description": "Start, in seconds from the start of the video"},
+                "endSec": {"type": "number", "description": "End, in seconds from the start of the video"},
+                "stillSec": {"type": "number", "description": "Best still for the step, within the step"},
+                "uncertain": {"type": "array", "items": {"type": "string"}, "description": "Questions to check in the video; at most 10"}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

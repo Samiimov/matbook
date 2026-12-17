@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Stand-in for `codex exec` used by tests. Never contacts any service.
+
+FAKE_CODEX_MODE: ok (default), limit, login, invalid, sleep.
+FAKE_CODEX_LOG: optional file; one JSON line per call with argv, cwd and stdin.
+"""
+
+import json
+import os
+import sys
+import time
+
+RESULT = {
+    "techniques": [
+        {
+            "name": "Knee Cut Pass",
+            "position": "Half Guard",
+            "role": "top",
+            "tags": ["halfguard", "kneecut"],
+            "steps": [
+                {
+                    "cue": "Win the underhook",
+                    "detail": "Stay chest to chest while controlling the far arm.",
+                    "startSec": 1.0,
+                    "endSec": 4.0,
+                    "stillSec": 2.0,
+                    "uncertain": ["Which arm is the underhook?"],
+                },
+                {
+                    "cue": "Slide the knee across",
+                    "detail": "Drive the knee over the near thigh toward the mat.",
+                    "startSec": 4.0,
+                    "endSec": 9.0,
+                    "stillSec": 6.0,
+                    "uncertain": [],
+                },
+            ],
+        }
+    ]
+}
+
+
+def main():
+    argv = sys.argv[1:]
+    prompt = sys.stdin.read() if "-" in argv else ""
+    log = os.environ.get("FAKE_CODEX_LOG")
+    if log:
+        with open(log, "a") as f:
+            f.write(
+                json.dumps({"argv": argv, "cwd": os.getcwd(), "stdin": prompt}) + "\n"
+            )
+    mode = os.environ.get("FAKE_CODEX_MODE", "ok")
+    if mode == "limit":
+        print("ERROR: You've hit your usage limit. Try again later.")
+        return 1
+    if mode == "login":
+        print("Error: Not logged in. Run codex login.")
+        return 1
+    if mode == "sleep":
+        time.sleep(60)
+    output = argv[argv.index("-o") + 1]
+    with open(output, "w") as f:
+        f.write("not json" if mode == "invalid" else json.dumps(RESULT))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

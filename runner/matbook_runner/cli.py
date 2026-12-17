@@ -1,0 +1,236 @@
+"""matbook-analyze: process queued Matbook analyses on this computer.
+
+The token comes from MATBOOK_RUNNER_TOKEN (never a command-line argument,
+so it does not show up in process listings).
+"""
+
+import argparse
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import httpx
+
+from . import transcribe
+from .codex import Cancelled, CodexError, run_codex
+from .prompt import build_prompt
+
+SCHEMA = Path(__file__).resolve().parents[2] / "server" / "analysis_schema.json"
+
+
+class Job:
+    """One claimed job: talks to the server with the job's lease."""
+
+    def __init__(self, client: httpx.Client, data: dict):
+        self.client, self.data = client, data
+        self.base = f"/api/runner/jobs/{data['id']}"
+        self.headers = {"X-Lease": data["lease"]}
+        self.status = "transcribing"
+        self.mode = data["mode"]
+        self.stop = threading.Event()
+
+    def call(self, method, path, **kwargs):
+        response = self.client.request(
+            method, self.base + path, headers=self.headers, **kwargs
+        )
+        if response.status_code == 409:
+            raise Cancelled()  # The server no longer considers this runner the holder.
+        response.raise_for_status()
+        return response
+
+    def beat(self, status=None):
+        self.status = status or self.status
+        reply = self.call("POST", "/heartbeat", json={"status": self.status}).json()
+        self.mode = reply["mode"]
+        if reply["canceled"]:
+            self.stop.set()
+        return reply
+
+    def keep_alive(self, every):
+        while not self.stop.wait(every):
+            try:
+                self.beat()
+            except Cancelled:
+                self.stop.set()
+            except httpx.HTTPError:
+                pass  # Transient; the lease outlasts several missed beats.
+
+    def download(self, path, dest: Path):
+        dest.write_bytes(self.call("GET", path).content)
+        return dest
+
+
+def process(job: Job, tmp: Path, transcriber, codex_bin):
+    data = job.data
+    job.beat("transcribing")
+    if job.stop.is_set():
+        raise Cancelled()
+    segments = data["transcript"]
+    if segments is None:
+        audio = job.download("/audio", tmp / "audio.flac")
+        try:
+            relative = transcriber(audio)
+        except Exception as error:  # Any decoder or model failure is reportable.
+            raise CodexError(f"Transcription failed: {error}") from error
+        segments = [
+            {
+                "startMs": s["startMs"] + data["startMs"],
+                "endMs": s["endMs"] + data["startMs"],
+                "text": s["text"],
+            }
+            for s in relative
+        ]
+        job.call("POST", "/transcript", json={"segments": segments})
+    job.beat("analyzing")  # Recheck privacy immediately before anything is sent.
+    if job.stop.is_set():
+        raise Cancelled()
+    if job.mode == "local-only":
+        raise CodexError("This video is now set to local only.")
+    stills, images = [], []
+    if job.mode == "transcript-stills":
+        (tmp / "stills").mkdir()
+        for still in data["stills"]:
+            try:
+                path = job.download(
+                    f"/stills/{still['name']}", tmp / "stills" / still["name"]
+                )
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code != 403:
+                    raise
+                # The server refused stills: the setting was tightened. Send none.
+                images, stills = [], []
+                break
+            images.append(path)
+            stills.append(still)
+    result = run_codex(
+        build_prompt(data, segments, stills),
+        images,
+        SCHEMA,
+        tmp,
+        codex_bin=codex_bin,
+        cancelled=job.stop.is_set,
+    )
+    if job.stop.is_set():
+        raise Cancelled()
+    job.call("POST", "/result", json=result)
+
+
+def handle(client, data, transcriber, codex_bin, heartbeat_every):
+    job = Job(client, data)
+    alive = threading.Thread(
+        target=job.keep_alive, args=(heartbeat_every,), daemon=True
+    )
+    alive.start()
+    try:
+        with tempfile.TemporaryDirectory(prefix="matbook-") as tmp:
+            try:
+                process(job, Path(tmp), transcriber, codex_bin)
+                print(f"Analysis {data['id']}: submitted", flush=True)
+            except Cancelled:
+                print(f"Analysis {data['id']}: canceled", flush=True)
+            except (CodexError, RuntimeError, httpx.HTTPError) as error:
+                reason = str(error)
+                if isinstance(error, httpx.HTTPStatusError):
+                    reason = (
+                        f"Lost contact with Matbook (HTTP {error.response.status_code})"
+                    )
+                elif isinstance(error, httpx.HTTPError):
+                    reason = f"Lost contact with Matbook ({error})"
+                print(f"Analysis {data['id']}: {reason}", flush=True)
+                try:
+                    job.call("POST", "/failure", json={"reason": reason[:300]})
+                except (Cancelled, httpx.HTTPError):
+                    pass  # The lease lapses and the job becomes claimable again.
+    finally:
+        job.stop.set()
+        alive.join(5)
+
+
+def run(
+    server: str,
+    token: str,
+    watch: bool,
+    transcriber,
+    codex_bin: str = "codex",
+    transport=None,
+    heartbeat_every: float = 60,
+    poll_every: float = 10,
+) -> int:
+    """Process jobs until none are left (or forever with watch). Returns jobs handled."""
+    handled = 0
+    with httpx.Client(
+        base_url=server,
+        headers={"Authorization": f"Bearer {token}"},
+        transport=transport,
+        timeout=httpx.Timeout(30, read=120),
+    ) as client:
+        while True:
+            try:
+                response = client.post(
+                    "/api/runner/claim", json={"runner": socket.gethostname()}
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as error:
+                if not watch:
+                    raise
+                print(
+                    f"Cannot reach Matbook ({error}); retrying",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(poll_every)
+                continue
+            if response.status_code == 204:
+                if not watch:
+                    return handled
+                time.sleep(poll_every)
+                continue
+            handle(client, response.json(), transcriber, codex_bin, heartbeat_every)
+            handled += 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--server", default=os.environ.get("MATBOOK_SERVER", "http://127.0.0.1:8080")
+    )
+    parser.add_argument(
+        "--watch", action="store_true", help="keep waiting for new analyses"
+    )
+    parser.add_argument(
+        "--poll", type=float, default=10, help="seconds between checks with --watch"
+    )
+    args = parser.parse_args()
+    token = os.environ.get("MATBOOK_RUNNER_TOKEN", "")
+    if not token:
+        parser.error(
+            "set MATBOOK_RUNNER_TOKEN to the token configured on the Matbook server"
+        )
+    try:
+        handled = run(
+            args.server,
+            token,
+            args.watch,
+            transcribe.from_environment(),
+            os.environ.get("MATBOOK_CODEX_BIN", "codex"),
+            poll_every=max(args.poll, 0.5),
+        )
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 403:
+            sys.exit(
+                "Matbook refused the runner token. Check MATBOOK_RUNNER_TOKEN on both sides."
+            )
+        sys.exit(f"Matbook error: {error}")
+    except httpx.HTTPError as error:
+        sys.exit(f"Cannot reach Matbook at {args.server}: {error}")
+    except KeyboardInterrupt:
+        sys.exit(130)
+    print(f"Done: {handled} analysis(es) processed.")
+
+
+if __name__ == "__main__":
+    main()

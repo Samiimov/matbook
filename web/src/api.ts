@@ -23,6 +23,7 @@ export type Excerpt = {
 }
 export type Step = {
   excerptId?: string | null
+  uncertain?: string[]
   cue: string
   detail: string
   stillId: string | null
@@ -87,4 +88,84 @@ export function url(changes: Record<string, string>) {
   for (const [k, v] of Object.entries(changes))
     v ? params.set(k, v) : params.delete(k)
   return '/' + (params.size ? '?' + params : '')
+}
+
+export type Mode = 'local-only' | 'transcript-only' | 'transcript-stills'
+export const modeLabels: Record<Mode, string> = {
+  'transcript-stills': 'Transcript + stills',
+  'transcript-only': 'Transcript only',
+  'local-only': 'Local only',
+}
+export type Video = {
+  id: string
+  name: string
+  folder: string
+  mode: Mode
+  modeFrom: string | null
+}
+export type Setting = { path: string; mode: Mode }
+export type AnalysisStatus =
+  | 'preparing'
+  | 'waiting'
+  | 'transcribing'
+  | 'analyzing'
+  | 'creating-media'
+  | 'done'
+  | 'failed'
+  | 'blocked'
+  | 'canceled'
+export const analysisLabels: Record<AnalysisStatus, string> = {
+  preparing: 'Preparing',
+  waiting: 'Waiting for your computer',
+  transcribing: 'Transcribing',
+  analyzing: 'Analyzing',
+  'creating-media': 'Creating media',
+  done: 'Done',
+  failed: 'Failed',
+  blocked: 'Blocked',
+  canceled: 'Canceled',
+}
+export const activeAnalysis: AnalysisStatus[] = [
+  'preparing',
+  'waiting',
+  'transcribing',
+  'analyzing',
+  'creating-media',
+]
+export type Analysis = {
+  id: string
+  name: string
+  startMs: number
+  endMs: number
+  instructor: string
+  focus: string
+  mode: Mode
+  status: AnalysisStatus
+  error: string | null
+  drafts: string[]
+  createdAt: string
+}
+export function send<T>(url: string, method: string, body?: object) {
+  return request<T>(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+/** Error message from a failed request, preferring the server's explanation. */
+export async function explain(response: Response, fallback: string) {
+  try {
+    const body = await response.json()
+    return typeof body.detail === 'string' ? body.detail : fallback
+  } catch {
+    return fallback
+  }
+}
+export function clock(ms: number) {
+  return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+}
+/** Same sampling rule as the server: every max(10 s, length/24), at most 24. */
+export function stillCount(lengthMs: number) {
+  const step = Math.max(10000, Math.ceil(lengthMs / 24))
+  return Math.min(24, Math.ceil(lengthMs / step))
 }

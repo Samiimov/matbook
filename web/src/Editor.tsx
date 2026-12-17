@@ -16,6 +16,7 @@ const blankStep = (): Step => ({
   stillId: null,
   clipId: null,
   citations: [],
+  uncertain: [],
 })
 function initial(g?: Guide): Draft {
   if (!g)
@@ -56,7 +57,14 @@ export function Editor({ current }: { current?: Guide }) {
     setError('')
     try {
       const saved = await save(
-        { ...draft, tags: tags.split(/[\s,]+/).filter(Boolean) },
+        {
+          ...draft,
+          tags: tags.split(/[\s,]+/).filter(Boolean),
+          steps: steps.map((s) => ({
+            ...s,
+            uncertain: (s.uncertain ?? []).map((q) => q.trim()).filter(Boolean),
+          })),
+        },
         current,
       )
       location.replace(url({ guide: saved.id, edit: '', mode: '', step: '' }))
@@ -211,6 +219,50 @@ export function Editor({ current }: { current?: Guide }) {
                   onChange={(e) => updateStep(i, { detail: e.target.value })}
                 />
               </label>
+              <fieldset className="questions">
+                <legend>Check in video</legend>
+                {(step.uncertain ?? []).map((q, k) => (
+                  <div className="row" key={k}>
+                    <input
+                      aria-label={`Question ${k + 1} for step ${i + 1}`}
+                      maxLength={200}
+                      value={q}
+                      onChange={(e) =>
+                        updateStep(i, {
+                          uncertain: (step.uncertain ?? []).map((x, n) =>
+                            n === k ? e.target.value : x,
+                          ),
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateStep(i, {
+                          uncertain: (step.uncertain ?? []).filter(
+                            (_, n) => n !== k,
+                          ),
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                {(step.uncertain ?? []).length < 10 && (
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() =>
+                      updateStep(i, {
+                        uncertain: [...(step.uncertain ?? []), ''],
+                      })
+                    }
+                  >
+                    Add question
+                  </button>
+                )}
+              </fieldset>
               <MediaPicker
                 value={step.excerptId}
                 onChange={(excerptId) =>

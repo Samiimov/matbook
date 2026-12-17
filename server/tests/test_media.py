@@ -25,43 +25,6 @@ def test_catalog(empty, tmp_path):
     assert empty.get("/api/media").json()[0]["id"] != rows[0]["id"]
 
 
-@pytest.fixture
-def footage(empty, tmp_path):
-    root = tmp_path / "input"
-    root.mkdir()
-    output = tmp_path / "output"
-    output.mkdir()
-    empty.app.state.media_root = root
-    empty.app.state.output = output
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=size=160x96:rate=15",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=300",
-            "-t",
-            "6",
-            "-threads",
-            "1",
-            str(root / "lesson.mp4"),
-        ],
-        check=True,
-    )
-    (video,) = empty.get("/api/media").json()
-    return (
-        root,
-        output,
-        {"videoId": video["id"], "startMs": 1000, "endMs": 5000, "frameMs": 2500},
-    )
-
-
 def enqueue(client, data):
     response = client.post("/api/excerpts", json=data)
     assert response.status_code == 202

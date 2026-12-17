@@ -1,7 +1,13 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 Role = Literal["top", "bottom"]
 Status = Literal["ai-generated", "verified", "needs-correction"]
@@ -31,6 +37,9 @@ class Step(BaseModel):
     stillId: Literal["step"] | None = None
     clipId: Literal["loop"] | None = None
     excerptId: UUID | None = None
+    uncertain: list[Annotated[str, StringConstraints(max_length=200)]] = Field(
+        default=[], max_length=10
+    )
     citations: list[Citation] = []
 
 

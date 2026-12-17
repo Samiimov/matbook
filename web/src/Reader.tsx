@@ -160,6 +160,16 @@ export function Reader({
                 </b>
                 <h2>{step.cue}</h2>
                 <p>{step.detail}</p>
+                {!!step.uncertain?.length && (
+                  <div className="check">
+                    <b>Check in video:</b>
+                    <ul>
+                      {step.uncertain.map((q, k) => (
+                        <li key={k}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {step.citations.length ? (
                   step.citations.map((c, j) => (
                     <small className="cite" key={j}>

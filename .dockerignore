@@ -2,6 +2,7 @@
 !server/
 !server/**/*.py
 !server/*.sql
+!server/analysis_schema.json
 !server/requirements.txt
 !server/sample/
 !server/sample/*.svg
