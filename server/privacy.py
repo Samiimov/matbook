@@ -58,6 +58,21 @@ def known_paths(root) -> set[str]:
 @router.get("/videos")
 def videos(request: Request, conn: Database):
     root = request.app.state.media_root
+    analyzed = {
+        r["video_id"]
+        for r in conn.execute(
+            "SELECT DISTINCT video_id FROM video_runs WHERE status='done'"
+        )
+    }
+    active = {
+        r["video_id"]
+        for r in conn.execute(
+            """SELECT video_id FROM video_runs
+               WHERE status IN ('queued','transcribing','transcribed','analyzing')
+               UNION SELECT video_id FROM analyses WHERE run_id IS NULL
+               AND status IN ('preparing','waiting','transcribing','analyzing','creating-media')"""
+        )
+    }
     rows = []
     for key, path in catalog(root).items():
         name = path.relative_to(root).as_posix()
@@ -70,6 +85,11 @@ def videos(request: Request, conn: Database):
                 "folder": "" if folder == "." else folder,
                 "mode": mode,
                 "modeFrom": source,
+                "status": "active"
+                if key in active
+                else "analyzed"
+                if key in analyzed
+                else None,
             }
         )
     return sorted(rows, key=lambda row: row["name"])

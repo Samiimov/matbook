@@ -1,0 +1,19 @@
+# Videos from an SMB share, mounted read-only by Docker. Used by ./matbook when
+# MATBOOK_VIDEO_SOURCE=smb; the script computes the options and volume id.
+services:
+  app:
+    volumes:
+      - smb-videos:/mnt/videos:ro
+  worker:
+    volumes:
+      - smb-videos:/mnt/videos:ro
+volumes:
+  smb-videos:
+    name: matbook-smb-${MATBOOK_SMB_VOLUME_ID:?run Matbook through ./matbook}
+    driver: local
+    driver_opts:
+      type: cifs
+      device: ${MATBOOK_SMB_SHARE:?}
+      o: ${MATBOOK_SMB_OPTIONS:?}
+    labels:
+      matbook.smb-test: ${MATBOOK_SMB_LABEL:-}

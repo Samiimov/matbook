@@ -102,6 +102,7 @@ export type Video = {
   folder: string
   mode: Mode
   modeFrom: string | null
+  status: 'analyzed' | 'active' | null
 }
 export type Setting = { path: string; mode: Mode }
 export type AnalysisStatus =

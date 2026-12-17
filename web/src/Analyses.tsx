@@ -21,17 +21,149 @@ function DraftLink({ id }: { id: string }) {
   return <a href={url({ view: '', guide: id })}>{name}</a>
 }
 
+type Run = {
+  id: string
+  name: string
+  status: string
+  error: string | null
+  drafts: string[]
+  progress: number | null
+  sections: number
+  settled: number
+}
+type Job = {
+  id: string
+  path: string
+  focus: string
+  status: 'active' | 'paused' | 'done' | 'canceled'
+  codexPausedUntil: string | null
+  runs: Run[]
+}
+const runLabels: Record<string, string> = {
+  queued: 'Queued',
+  transcribing: 'Transcribing',
+  transcribed: 'Transcribed',
+  analyzing: 'Analyzing',
+  done: 'Done',
+  blocked: 'Blocked',
+  failed: 'Failed',
+  canceled: 'Canceled',
+  skipped: 'Skipped',
+}
+const finished = ['done', 'blocked', 'failed', 'canceled', 'skipped']
+
+function runDetail(r: Run) {
+  if (r.status === 'transcribing') return `Transcribing ${r.progress ?? 0}%`
+  if (r.status === 'analyzing') return `Section ${r.settled} of ${r.sections}`
+  return runLabels[r.status] ?? r.status
+}
+
+function RequestCard({ job, act }: { job: Job; act: (path: string) => void }) {
+  const runs = job.runs.filter((r) => r.status !== 'skipped')
+  const done = runs.filter((r) => finished.includes(r.status)).length
+  const current = runs.find((r) => !finished.includes(r.status))
+  const drafts = job.runs.reduce((n, r) => n + r.drafts.length, 0)
+  const paused =
+    job.status === 'active' &&
+    job.codexPausedUntil &&
+    Date.parse(job.codexPausedUntil) > Date.now()
+  const label =
+    job.status === 'active'
+      ? current
+        ? 'Working'
+        : 'Finishing'
+      : job.status[0].toUpperCase() + job.status.slice(1)
+  const failedSections = job.runs.some((r) => r.error?.startsWith('Section'))
+  return (
+    <article data-testid="request">
+      <div className="row spread">
+        <b>{label}</b>
+        <small>
+          {drafts} {drafts === 1 ? 'draft' : 'drafts'}
+        </small>
+      </div>
+      <h2>{job.path}</h2>
+      <p>
+        Video {Math.min(done + (current ? 1 : 0), runs.length)} of {runs.length}
+        {current &&
+          ` · ${current.name.split('/').pop()}: ${runDetail(current)}`}
+      </p>
+      {paused && (
+        <p className="problem">
+          Waiting for the Codex limit to reset (next try{' '}
+          {new Date(job.codexPausedUntil!).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}
+          )
+        </p>
+      )}
+      {job.focus && <p>Focus: {job.focus}</p>}
+      <details>
+        <summary>Videos</summary>
+        {job.runs.map((r) => (
+          <div key={r.id} className="run">
+            <b>{runDetail(r)}</b> {r.name}
+            {r.error && (
+              <small className={r.status === 'done' ? '' : 'problem'}>
+                {' '}
+                · {r.error}
+              </small>
+            )}
+            {r.drafts.length > 0 && (
+              <div className="row">
+                {r.drafts.map((d) => (
+                  <DraftLink key={d} id={d} />
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </details>
+      <div className="row">
+        {job.status === 'active' && (
+          <button onClick={() => act(`/api/requests/${job.id}/pause`)}>
+            Pause
+          </button>
+        )}
+        {job.status === 'paused' && (
+          <button onClick={() => act(`/api/requests/${job.id}/resume`)}>
+            Resume
+          </button>
+        )}
+        {['active', 'paused'].includes(job.status) && (
+          <button onClick={() => act(`/api/requests/${job.id}/cancel`)}>
+            Cancel
+          </button>
+        )}
+        {failedSections && (
+          <button onClick={() => act(`/api/requests/${job.id}/retry-failed`)}>
+            Retry failed sections
+          </button>
+        )}
+      </div>
+    </article>
+  )
+}
+
 export function Analyses() {
   const [items, setItems] = useState<Analysis[]>()
+  const [jobs, setJobs] = useState<Job[]>()
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
-  const busy = items?.some((a) => activeAnalysis.includes(a.status))
+  const busy =
+    items?.some((a) => activeAnalysis.includes(a.status)) ||
+    jobs?.some((j) => j.status === 'active')
   useEffect(() => {
     let live = true
-    request<Analysis[]>('/api/analyses')
-      .then((list) => {
+    Promise.all([
+      request<Analysis[]>('/api/analyses'),
+      request<Job[]>('/api/requests'),
+    ])
+      .then(([list, requests]) => {
         if (live) {
           setItems(list)
+          setJobs(requests)
           setError('')
         }
       })
@@ -45,6 +177,14 @@ export function Analyses() {
     const timer = setTimeout(() => setTick((t) => t + 1), 2000)
     return () => clearTimeout(timer)
   }, [busy, items, tick])
+  async function post(path: string) {
+    try {
+      await send(path, 'POST')
+    } catch {
+      setError('Could not update the analysis. Try again.')
+    }
+    setTick((t) => t + 1)
+  }
   async function act(a: Analysis, action: 'cancel' | 'retry') {
     try {
       await send(`/api/analyses/${a.id}/${action}`, 'POST')
@@ -58,11 +198,15 @@ export function Analyses() {
       <h1>Analyses</h1>
       <p>
         Start new analyses from <a href={url({ view: 'videos' })}>Videos</a>.
-        Analyses run on your computer:{' '}
-        <code>uv run --project runner matbook-analyze --watch</code>
+        They run in Matbook's runner, one video at a time; drafts appear when
+        each video is finished.
       </p>
       {error && <p role="alert">{error}</p>}
-      {items?.length === 0 && <p>No analyses yet.</p>}
+      {jobs?.map((job) => (
+        <RequestCard key={job.id} job={job} act={post} />
+      ))}
+      {!!items?.length && <h2>Sections</h2>}
+      {items?.length === 0 && jobs?.length === 0 && <p>No analyses yet.</p>}
       {items?.map((a) => (
         <article key={a.id} data-testid="analysis">
           <div className="row spread">

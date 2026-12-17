@@ -199,6 +199,11 @@ def has_audio(path: Path) -> bool:
     return bool(streams.strip())
 
 
+def audio_timeout(length_ms: int) -> float:
+    """Seconds allowed for extracting audio: long videos on a network share need longer."""
+    return max(300, length_ms / 1000 / 2)
+
+
 def extract_audio(source: Path, dest: Path, start_ms: int, length_ms: int):
     subprocess.run(
         [
@@ -235,7 +240,7 @@ def extract_audio(source: Path, dest: Path, start_ms: int, length_ms: int):
             str(dest),
         ],
         check=True,
-        timeout=300,
+        timeout=audio_timeout(length_ms),
         stderr=subprocess.DEVNULL,
     )
     if not dest.is_file() or not dest.stat().st_size:
@@ -265,29 +270,48 @@ def prepare(conn, row, root, output):
         if shutil.disk_usage(output).free < 256 * 1024**2:
             finish("blocked", "Not enough free space for analysis.")
             return
-        if row["end_ms"] > duration(source) * 1000:
+        length_ms = round(duration(source) * 1000)
+        whole = row["kind"] == "transcribe"
+        if whole:
+            # A whole-video transcription: the job's end is the video's length.
+            from .requests import MAX_VIDEO_MS
+
+            if length_ms > MAX_VIDEO_MS:
+                finish("failed", "The video is longer than 6 hours.")
+                return
+            conn.execute("UPDATE analyses SET end_ms=%s WHERE id=%s", (length_ms, key))
+            row = {**row, "end_ms": length_ms}
+        elif row["end_ms"] > length_ms:
             finish("failed", "The section ends after the video. Choose an earlier end.")
             return
-        if not has_audio(source):
+        # A section with a transcript already (from a whole-video transcription) needs no audio.
+        needs_audio = row["transcript"] is None
+        if needs_audio and not has_audio(source):
             finish("failed", "This video has no audio track.")
             return
+        if whole and shutil.disk_usage(output).free < 1024**3:
+            finish("blocked", "Not enough free space to transcribe this video.")
+            return
         work.mkdir(parents=True)
-        extract_audio(
-            source,
-            work / "audio.flac",
-            row["start_ms"],
-            row["end_ms"] - row["start_ms"],
-        )
-        from .analysis import still_times
+        if needs_audio:
+            extract_audio(
+                source,
+                work / "audio.flac",
+                row["start_ms"],
+                row["end_ms"] - row["start_ms"],
+            )
+        if not whole:
+            from .analysis import still_times
 
-        for at in still_times(row["start_ms"], row["end_ms"]):
-            render(source, work / f"still-{at}.jpg", at)
+            for at in still_times(row["start_ms"], row["end_ms"]):
+                render(source, work / f"still-{at}.jpg", at)
         shutil.rmtree(final, ignore_errors=True)
         work.rename(final)
         if not finish("waiting"):
             shutil.rmtree(final, ignore_errors=True)
     except (OSError, ValueError, subprocess.SubprocessError):
-        finish("failed", "Cannot prepare the section. Check the file and disk space.")
+        what = "video" if row["kind"] == "transcribe" else "section"
+        finish("failed", f"Cannot prepare the {what}. Check the file and disk space.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -320,11 +344,20 @@ def publish_one(database, root, output) -> bool:
     return False
 
 
+def advance_one(database, root, output) -> bool:
+    """Move the oldest active whole-video/folder request forward by one step."""
+    from .requests import advance
+
+    with psycopg.connect(database, row_factory=dict_row) as conn:
+        return advance(conn, root, output)
+
+
 def work_one(database, root, output) -> bool:
     return (
         run_one(database, root, output)
         or prepare_one(database, root, output)
         or publish_one(database, root, output)
+        or advance_one(database, root, output)
     )
 
 

@@ -39,6 +39,7 @@ class FakeServer:
         self.claimed = False
         self.requests, self.posted = [], {}
         self.fail = {}  # path suffix -> HTTP status, or "connect"
+        self.beat_bodies = []
 
     def handler(self, request):
         assert request.headers["authorization"] == "Bearer secret"
@@ -60,6 +61,7 @@ class FakeServer:
         if "/stills/" in path:
             return httpx.Response(200, content=b"\xff\xd8 jpeg")
         if path.endswith("/heartbeat"):
+            self.beat_bodies.append(json.loads(request.content))
             beat = self.beats.pop(0) if self.beats else None
             return httpx.Response(
                 200, json=beat or {"mode": self.job["mode"], "canceled": False}
@@ -210,6 +212,20 @@ def test_existing_transcript_skips_transcription(codex):
     assert "transcript" not in server.posted and "result" in server.posted
 
 
+def test_token_file_waits(tmp_path, monkeypatch):
+    import threading
+
+    from matbook_runner.cli import token_from_environment
+
+    path = tmp_path / "runner-token"
+    monkeypatch.delenv("MATBOOK_RUNNER_TOKEN", raising=False)
+    monkeypatch.setenv("MATBOOK_RUNNER_TOKEN_FILE", str(path))
+    threading.Timer(0.3, lambda: path.write_text("file-token\n")).start()
+    assert token_from_environment(wait=5) == "file-token"
+    monkeypatch.setenv("MATBOOK_RUNNER_TOKEN", "env-token")
+    assert token_from_environment(wait=0) == "env-token"
+
+
 def test_empty_queue(codex):
     server = FakeServer()
     server.claimed = True
@@ -253,3 +269,24 @@ def test_network_error_does_not_stop_runner(codex):
     assert server.posted["failure"] == {
         "reason": "Lost contact with Matbook (network down)"
     }
+
+
+def test_transcribe_job_never_calls_codex(codex):
+    server = FakeServer()
+    server.job.update(kind="transcribe", stills=[], endMs=0)
+    assert go(server) == 1
+    assert codex() == []
+    assert server.posted == {"transcript": {"segments": SEGMENTS}}
+
+
+def test_transcription_progress_in_heartbeats(codex):
+    def slow(audio, progress):
+        progress(50)
+        time.sleep(0.5)
+        return SEGMENTS
+
+    slow.supports_progress = True
+    server = FakeServer()
+    server.job.update(kind="transcribe", stills=[])
+    go(server, transcriber=slow, heartbeat_every=0.1)
+    assert {"status": "transcribing", "progress": 50} in server.beat_bodies

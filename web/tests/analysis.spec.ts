@@ -4,23 +4,30 @@ test('analyze a section and review the AI draft', async ({ page }) => {
   test.setTimeout(60000)
   await page.goto('/')
   await page.getByRole('link', { name: 'Videos' }).click()
+  await page.getByTestId('folder').filter({ hasText: 'Series' }).click()
+  await page.getByText('Advanced: what may be sent').click()
   await page
     .getByLabel('Privacy for Series', { exact: true })
     .selectOption('transcript-only')
-  const row = page
-    .getByTestId('video')
+  const row = page.getByTestId('video').filter({ hasText: 'Training.mp4' })
+  const privacy = page
+    .getByTestId('privacy')
     .filter({ hasText: 'Series/Training.mp4' })
-  await expect(row).toContainText('Transcript only · from Series')
+  await expect(privacy).toContainText('Transcript only · from Series')
 
   await page
     .getByLabel('Privacy for Series/Training.mp4')
     .selectOption('local-only')
-  await expect(row.getByRole('button', { name: 'Analyze' })).toBeDisabled()
+  await expect(
+    row.getByRole('button', { name: 'Analyze', exact: true }),
+  ).toBeDisabled()
   await expect(row).toContainText('Local only: nothing can be sent')
   await page.getByLabel('Privacy for Series/Training.mp4').selectOption('')
-  await expect(row.getByRole('button', { name: 'Analyze' })).toBeEnabled()
+  await expect(
+    row.getByRole('button', { name: 'Analyze', exact: true }),
+  ).toBeEnabled()
 
-  await row.getByRole('button', { name: 'Analyze' }).click()
+  await row.getByRole('button', { name: 'Analyze part…' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Start (seconds)').fill('0')
   await dialog.getByLabel('End (seconds)').fill('12')

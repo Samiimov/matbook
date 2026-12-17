@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Run Matbook with the settings in matbook.env. See matbook.env.example and README.md.
+#
+#   ./matbook up            start or update everything (builds images)
+#   ./matbook stop          stop, keeping all data
+#   ./matbook down          remove containers, keeping all data volumes
+#   ./matbook logs [-f]     show logs; ps; config (password hidden)
+#   ./matbook backup        database dump + stills/loops archive into backups/
+#   ./matbook codex-login   sign in to Codex from inside the runner (device code)
+#   ./matbook compose ...   any other docker compose command
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+ENV_FILE=${MATBOOK_ENV_FILE:-matbook.env}
+
+die() { echo "matbook: $*" >&2; exit 1; }
+[ -f "$ENV_FILE" ] || die "settings file $ENV_FILE not found. Copy matbook.env.example to matbook.env and edit it."
+
+# Read one setting without executing the file, the way Compose reads env files:
+# the last KEY=value line (optional "export "), quotes removed, and for unquoted
+# values a trailing " # comment" dropped. Windows line endings are tolerated.
+setting() {
+  local line value
+  local double='^"(([^"\\]|\\.)*)"' single="^'([^']*)'"
+  line=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" | tail -n 1 | tr -d '\r' || true)
+  value=${line#*=}
+  value=${value#"${value%%[![:space:]]*}"}  # leading spaces
+  if [[ $value =~ $double ]]; then
+    value=${BASH_REMATCH[1]}
+    value=${value//\\\"/\"}  # \" inside double quotes
+  elif [[ $value =~ $single ]]; then
+    value=${BASH_REMATCH[1]}
+  else
+    value=${value%%[[:space:]]#*}             # " # comment"
+    value=${value%"${value##*[![:space:]]}"}  # trailing spaces
+  fi
+  printf '%s' "$value"
+}
+
+project_setting=$(setting MATBOOK_PROJECT)
+PROJECT=${MATBOOK_PROJECT:-${project_setting:-matbook}}
+files=(-f compose.yaml)
+export COMPOSE_PROFILES=runner  # the runner container only starts through this script
+public=$(setting MATBOOK_PUBLIC_URL)
+[[ -z $public || $public =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]] \
+  || die "MATBOOK_PUBLIC_URL must look like https://host.tailnet.ts.net (got: $public)"
+export MATBOOK_UID=${MATBOOK_UID:-$(id -u)} MATBOOK_GID=${MATBOOK_GID:-$(id -g)}
+codex_dir=${MATBOOK_CODEX_DIR:-$(setting MATBOOK_CODEX_DIR)}
+export MATBOOK_CODEX_DIR=${codex_dir:-$HOME/.codex}
+
+source_kind=$(setting MATBOOK_VIDEO_SOURCE)
+case "$source_kind" in
+  local)
+    dir=$(setting MATBOOK_VIDEO_DIR)
+    [ -n "$dir" ] || die "set MATBOOK_VIDEO_DIR to your video folder"
+    [ -d "$dir" ] || die "MATBOOK_VIDEO_DIR does not exist: $dir"
+    export MATBOOK_MEDIA_DIR=$(readlink -f "$dir")
+    ;;
+  smb)
+    share=$(setting MATBOOK_SMB_SHARE)
+    user=$(setting MATBOOK_SMB_USER)
+    password=$(setting MATBOOK_SMB_PASSWORD)
+    version=$(setting MATBOOK_SMB_VERSION); version=${version:-3.0}
+    port=$(setting MATBOOK_SMB_PORT); port=${port:-445}
+    domain=$(setting MATBOOK_SMB_DOMAIN)
+    [[ $share =~ ^//([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])/[^/,]+(/[^,]*)?$ ]] || die "MATBOOK_SMB_SHARE must look like //server/share or //server/share/folder"
+    host=${BASH_REMATCH[1]}
+    [ -n "$user" ] || die "set MATBOOK_SMB_USER"
+    for name in user password domain version port; do
+      [[ ${!name} != *,* ]] || die "MATBOOK_SMB_${name^^} must not contain commas (mount the share yourself and use MATBOOK_VIDEO_SOURCE=local)"
+    done
+    [[ $port =~ ^[0-9]+$ ]] || die "MATBOOK_SMB_PORT must be a number"
+    options="addr=$host,port=$port,username=$user,password=$password,vers=$version"
+    options+=",ro,uid=65534,gid=65534,forceuid,forcegid,file_mode=0444,dir_mode=0555"
+    [ -z "$domain" ] || options+=",domain=$domain"
+    # A changed setting gets a new volume: Docker fixes mount options at creation.
+    export MATBOOK_SMB_SHARE=$share MATBOOK_SMB_OPTIONS=$options
+    export MATBOOK_SMB_VOLUME_ID=$(printf '%s\n%s' "$share" "$options" | sha256sum | cut -c1-12)
+    export MATBOOK_SMB_LABEL=$(setting MATBOOK_SMB_LABEL)
+    files+=(-f compose.smb.yaml)
+    ;;
+  *) die "MATBOOK_VIDEO_SOURCE must be local or smb (in $ENV_FILE)" ;;
+esac
+
+compose() { docker compose --env-file "$ENV_FILE" -p "$PROJECT" "${files[@]}" "$@"; }
+
+need_codex_dir() {
+  [ -d "$MATBOOK_CODEX_DIR" ] || die "Codex sign-in folder $MATBOOK_CODEX_DIR not found. Run 'codex login' on this machine, or './matbook codex-login'."
+}
+
+command=${1:-up}
+shift || true
+case "$command" in
+  up)
+    need_codex_dir
+    compose up -d --build --wait "$@"
+    port=$(setting MATBOOK_PORT)
+    echo "Matbook is running at http://127.0.0.1:${MATBOOK_PORT:-${port:-8080}}"
+    [ -z "$public" ] || echo "On your tailnet: $public"
+    ;;
+  stop) compose stop "$@" ;;
+  down)
+    for arg in "$@"; do
+      [[ $arg != -v && $arg != --volumes* ]] \
+        || die "that would delete your data. If you really mean it: ./matbook compose down --volumes"
+    done
+    compose down "$@"
+    ;;
+  logs) compose logs "$@" ;;
+  ps) compose ps "$@" ;;
+  config) compose config "$@" | sed -E 's/password=[^,"]*/password=***/g' ;;
+  backup)
+    umask 077  # backups hold the whole database
+    mkdir -p backups
+    stamp=$(date +%Y%m%d-%H%M%S)
+    db=backups/matbook-$stamp.sql.gz excerpts=backups/excerpts-$stamp.tar.gz
+    trap 'rm -f "$db.part" "$excerpts.part"' EXIT
+    compose exec -T db pg_dump -U postgres matbook | gzip > "$db.part" \
+      || die "database backup failed; is Matbook running? (./matbook up)"
+    # Read the volume directly so the backup does not depend on the video share.
+    docker run --rm -v "${PROJECT}_excerpts:/data:ro" postgres:17-alpine \
+      tar -czf - -C /data . > "$excerpts.part" || die "stills and loops backup failed"
+    mv "$db.part" "$db" && mv "$excerpts.part" "$excerpts"
+    echo "Backed up to $db and $excerpts"
+    ;;
+  codex-login)
+    mkdir -p -m 700 "$MATBOOK_CODEX_DIR"
+    compose run --rm --no-deps runner codex login --device-auth
+    ;;
+  compose) compose "$@" ;;
+  *) die "unknown command $command (up, stop, down, logs, ps, config, backup, codex-login, compose)" ;;
+esac

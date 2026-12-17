@@ -19,7 +19,10 @@ from . import transcribe
 from .codex import Cancelled, CodexError, run_codex
 from .prompt import build_prompt
 
-SCHEMA = Path(__file__).resolve().parents[2] / "server" / "analysis_schema.json"
+SCHEMA = Path(
+    os.environ.get("MATBOOK_SCHEMA")
+    or Path(__file__).resolve().parents[2] / "server" / "analysis_schema.json"
+)
 
 
 class Job:
@@ -31,6 +34,7 @@ class Job:
         self.headers = {"X-Lease": data["lease"]}
         self.status = "transcribing"
         self.mode = data["mode"]
+        self.progress = None  # percent of the audio transcribed, for whole videos
         self.stop = threading.Event()
 
     def call(self, method, path, **kwargs):
@@ -44,11 +48,17 @@ class Job:
 
     def beat(self, status=None):
         self.status = status or self.status
-        reply = self.call("POST", "/heartbeat", json={"status": self.status}).json()
+        body = {"status": self.status}
+        if self.progress is not None:
+            body["progress"] = self.progress
+        reply = self.call("POST", "/heartbeat", json=body).json()
         self.mode = reply["mode"]
         if reply["canceled"]:
             self.stop.set()
         return reply
+
+    def report(self, percent: float):
+        self.progress = max(0, min(100, int(percent)))
 
     def keep_alive(self, every):
         while not self.stop.wait(every):
@@ -73,7 +83,10 @@ def process(job: Job, tmp: Path, transcriber, codex_bin):
     if segments is None:
         audio = job.download("/audio", tmp / "audio.flac")
         try:
-            relative = transcriber(audio)
+            if getattr(transcriber, "supports_progress", False):
+                relative = transcriber(audio, progress=job.report)
+            else:
+                relative = transcriber(audio)
         except Exception as error:  # Any decoder or model failure is reportable.
             raise CodexError(f"Transcription failed: {error}") from error
         segments = [
@@ -85,6 +98,8 @@ def process(job: Job, tmp: Path, transcriber, codex_bin):
             for s in relative
         ]
         job.call("POST", "/transcript", json={"segments": segments})
+        if data.get("kind") == "transcribe":
+            return  # A whole-video transcription ends here; sections are separate jobs.
     job.beat("analyzing")  # Recheck privacy immediately before anything is sent.
     if job.stop.is_set():
         raise Cancelled()
@@ -193,6 +208,23 @@ def run(
             handled += 1
 
 
+def token_from_environment(wait: float = 120) -> str:
+    """MATBOOK_RUNNER_TOKEN, or the token file the server creates on first start."""
+    token = os.environ.get("MATBOOK_RUNNER_TOKEN", "")
+    path = os.environ.get("MATBOOK_RUNNER_TOKEN_FILE", "")
+    if token or not path:
+        return token
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            token = Path(path).read_text().strip()
+        except OSError:
+            token = ""
+        if token or time.monotonic() >= deadline:
+            return token
+        time.sleep(0.2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -205,10 +237,11 @@ def main():
         "--poll", type=float, default=10, help="seconds between checks with --watch"
     )
     args = parser.parse_args()
-    token = os.environ.get("MATBOOK_RUNNER_TOKEN", "")
+    token = token_from_environment()
     if not token:
         parser.error(
-            "set MATBOOK_RUNNER_TOKEN to the token configured on the Matbook server"
+            "set MATBOOK_RUNNER_TOKEN to the server's token, or MATBOOK_RUNNER_TOKEN_FILE"
+            " to the token file it creates"
         )
     try:
         handled = run(
