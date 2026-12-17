@@ -9,7 +9,9 @@ from .models import Draft, Guide, Status
 
 
 def same_origin(request: Request):
-    if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+    origin = request.headers.get("origin")
+    allowed = {str(request.base_url).rstrip("/"), *request.app.state.public_origins}
+    if origin not in allowed:
         raise HTTPException(403, "Same origin required")
 
 

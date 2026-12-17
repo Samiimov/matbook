@@ -9,32 +9,33 @@
 
 Codex runs in a read-only sandbox in an empty temporary directory, without web search. Temporary files are deleted after each job.
 
-## Setup (Linux)
+## Setup
+
+Normally you don't set up the runner yourself: `./matbook up` starts it as the `runner` container, using the Codex sign-in folder from `matbook.env` (default `~/.codex`) and a token the server creates automatically. See the main [README](../README.md).
+
+To run it **outside Docker**, for example on another computer that reaches Matbook over Tailscale (Linux):
 
 ```sh
 uv sync --project runner --extra whisper   # first run downloads the Whisper model (~0.5 GB for "small")
 codex login                                # once; uses your ChatGPT subscription
+./matbook compose exec app cat /run/matbook/runner-token   # on the Matbook machine: the token
 ```
 
-Pick a long random token and give the **same value** to the server and the runner. Keep it out of the repository and out of your shell history where you can:
-
-```sh
-export MATBOOK_RUNNER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-docker compose --env-file /dev/null -p matbook-dev up -d --wait   # server picks up the token
-```
+Keep the token out of the repository and shell history where you can. If you also leave the `runner` container running on the Matbook machine, the two runners share the work: each job goes to whichever claims it first.
 
 ## Run
 
 ```sh
-uv run --project runner matbook-analyze            # process waiting analyses, then exit
-uv run --project runner matbook-analyze --watch    # keep waiting for new ones
+export MATBOOK_RUNNER_TOKEN='<the token>'
+uv run --project runner matbook-analyze --server https://<matbook address> --watch
 ```
 
 Settings (environment variables):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MATBOOK_RUNNER_TOKEN` | required | Shared with the server |
+| `MATBOOK_RUNNER_TOKEN` | required outside Docker | The server's token |
+| `MATBOOK_RUNNER_TOKEN_FILE` | set in Docker | File holding the token (the container's default) |
 | `MATBOOK_SERVER` / `--server` | `http://127.0.0.1:8080` | Matbook address |
 | `MATBOOK_WHISPER_MODEL` | `small` | faster-whisper model; `medium` is more accurate and slower |
 | `MATBOOK_CODEX_BIN` | `codex` | Codex executable |

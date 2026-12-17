@@ -19,7 +19,10 @@ from . import transcribe
 from .codex import Cancelled, CodexError, run_codex
 from .prompt import build_prompt
 
-SCHEMA = Path(__file__).resolve().parents[2] / "server" / "analysis_schema.json"
+SCHEMA = Path(
+    os.environ.get("MATBOOK_SCHEMA")
+    or Path(__file__).resolve().parents[2] / "server" / "analysis_schema.json"
+)
 
 
 class Job:
@@ -193,6 +196,23 @@ def run(
             handled += 1
 
 
+def token_from_environment(wait: float = 120) -> str:
+    """MATBOOK_RUNNER_TOKEN, or the token file the server creates on first start."""
+    token = os.environ.get("MATBOOK_RUNNER_TOKEN", "")
+    path = os.environ.get("MATBOOK_RUNNER_TOKEN_FILE", "")
+    if token or not path:
+        return token
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            token = Path(path).read_text().strip()
+        except OSError:
+            token = ""
+        if token or time.monotonic() >= deadline:
+            return token
+        time.sleep(0.2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -205,10 +225,11 @@ def main():
         "--poll", type=float, default=10, help="seconds between checks with --watch"
     )
     args = parser.parse_args()
-    token = os.environ.get("MATBOOK_RUNNER_TOKEN", "")
+    token = token_from_environment()
     if not token:
         parser.error(
-            "set MATBOOK_RUNNER_TOKEN to the token configured on the Matbook server"
+            "set MATBOOK_RUNNER_TOKEN to the server's token, or MATBOOK_RUNNER_TOKEN_FILE"
+            " to the token file it creates"
         )
     try:
         handled = run(

@@ -5,6 +5,7 @@ services:
       POSTGRES_HOST_AUTH_METHOD: trust
       POSTGRES_DB: matbook
     networks: [private]
+    restart: unless-stopped
     volumes: [data:/var/lib/postgresql/data]
     healthcheck:
       test: [CMD, pg_isready, -U, postgres, -d, matbook]
@@ -16,11 +17,15 @@ services:
       db:
         condition: service_healthy
     networks: [private, default]
+    restart: unless-stopped
     volumes:
       - ${MATBOOK_MEDIA_DIR:-empty}:/mnt/videos:ro
       - excerpts:/app/excerpts:ro
+      - runner-token:/run/matbook
     environment:
       MATBOOK_RUNNER_TOKEN: ${MATBOOK_RUNNER_TOKEN:-}
+      MATBOOK_RUNNER_TOKEN_FILE: /run/matbook/runner-token
+      MATBOOK_PUBLIC_URL: ${MATBOOK_PUBLIC_URL:-}
     ports: ['127.0.0.1:${MATBOOK_PORT:-8080}:8080']
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/techniques')"]
@@ -33,10 +38,39 @@ services:
       app:
         condition: service_healthy
     networks: [private]
-    restart: on-failure
+    restart: unless-stopped
     volumes:
       - ${MATBOOK_MEDIA_DIR:-empty}:/mnt/videos:ro
       - excerpts:/app/excerpts
+  # Whisper + Codex. Reaches only the app's API and the internet: no database
+  # network and no video folder. Runs as the owner so it can use their Codex sign-in.
+  runner:
+    profiles: [runner]  # started by ./matbook; plain development stacks never spend Codex quota
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [default]
+    restart: unless-stopped
+    user: '${MATBOOK_UID:-1000}:${MATBOOK_GID:-1000}'
+    # Codex's own read-only sandbox (bubblewrap) needs user namespaces, which Docker's
+    # default seccomp and AppArmor profiles block. They are relaxed for this container
+    # only; it keeps a non-root user, no capabilities and no privilege escalation.
+    security_opt: [seccomp=unconfined, apparmor=unconfined, no-new-privileges=true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      MATBOOK_SERVER: http://app:8080
+      MATBOOK_RUNNER_TOKEN: ${MATBOOK_RUNNER_TOKEN:-}
+      MATBOOK_RUNNER_TOKEN_FILE: /run/matbook/runner-token
+      MATBOOK_WHISPER_MODEL: ${MATBOOK_WHISPER_MODEL:-small}
+    volumes:
+      - ${MATBOOK_CODEX_DIR:-${HOME}/.codex}:/codex
+      - runner-token:/run/matbook:ro
+      - whisper-models:/models
 networks:
   private:
     internal: true
@@ -44,3 +78,5 @@ volumes:
   data:
   empty:
   excerpts:
+  runner-token:
+  whisper-models:

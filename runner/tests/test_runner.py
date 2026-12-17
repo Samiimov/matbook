@@ -210,6 +210,20 @@ def test_existing_transcript_skips_transcription(codex):
     assert "transcript" not in server.posted and "result" in server.posted
 
 
+def test_token_file_waits(tmp_path, monkeypatch):
+    import threading
+
+    from matbook_runner.cli import token_from_environment
+
+    path = tmp_path / "runner-token"
+    monkeypatch.delenv("MATBOOK_RUNNER_TOKEN", raising=False)
+    monkeypatch.setenv("MATBOOK_RUNNER_TOKEN_FILE", str(path))
+    threading.Timer(0.3, lambda: path.write_text("file-token\n")).start()
+    assert token_from_environment(wait=5) == "file-token"
+    monkeypatch.setenv("MATBOOK_RUNNER_TOKEN", "env-token")
+    assert token_from_environment(wait=0) == "env-token"
+
+
 def test_empty_queue(codex):
     server = FakeServer()
     server.claimed = True

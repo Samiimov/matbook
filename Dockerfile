@@ -8,7 +8,7 @@ RUN npm run build
 FROM python:3.11-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/* && install -d -o 65534 -g 65534 /app/excerpts
+    && rm -rf /var/lib/apt/lists/* && install -d -o 65534 -g 65534 /app/excerpts /run/matbook
 COPY server/requirements.txt server/
 RUN pip install --no-cache-dir -r server/requirements.txt
 COPY server server

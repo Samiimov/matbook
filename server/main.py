@@ -1,11 +1,53 @@
 import os
+import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import analysis, db, editing, library, media, privacy, runner_api
+
+
+def runner_token() -> str:
+    """An explicit token, or one shared with the runner container through a file."""
+    token = os.environ.get("MATBOOK_RUNNER_TOKEN", "")
+    path = os.environ.get("MATBOOK_RUNNER_TOKEN_FILE", "")
+    if token or not path:
+        return token
+    file = Path(path)
+    if not file.exists():
+        # Exclusive create: two starting processes cannot overwrite each other's token.
+        try:
+            fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "w") as out:
+                out.write(secrets.token_urlsafe(32))
+            os.chmod(file, 0o644)  # Readable by the runner, which runs as another user.
+    return file.read_text().strip()
+
+
+def public_origin() -> str | None:
+    """MATBOOK_PUBLIC_URL as scheme://host[:port], e.g. https://box.tail1234.ts.net."""
+    url = os.environ.get("MATBOOK_PUBLIC_URL", "").strip().rstrip("/")
+    if not url:
+        return None
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not parts.hostname or parts.username:
+        raise ValueError(
+            "MATBOOK_PUBLIC_URL must look like https://host.tailnet.ts.net"
+        )
+    # Browsers send lowercase hosts and omit default ports in Origin.
+    port = parts.port
+    default = {"http": 80, "https": 443}[scheme]
+    return f"{scheme}://{parts.hostname}" + (
+        f":{port}" if port and port != default else ""
+    )
 
 
 def create_app(database: str = db.DATABASE) -> FastAPI:
@@ -21,11 +63,15 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     app.include_router(media.router)
     app.include_router(privacy.router)
     app.include_router(analysis.router)
-    app.state.runner_token = os.environ.get("MATBOOK_RUNNER_TOKEN", "")
+    app.state.runner_token = runner_token()
+    origin = public_origin()
+    app.state.public_origins = {origin} if origin else set()
     app.include_router(runner_api.router)
     app.include_router(runner_api.status_router)
     app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
+        TrustedHostMiddleware,
+        allowed_hosts=["127.0.0.1", "localhost", "testserver", "app"]
+        + ([urlsplit(origin).hostname] if origin else []),
     )
     app.include_router(library.router)
     app.include_router(editing.router)

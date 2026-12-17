@@ -1,0 +1,9 @@
+# Test override: the runner container uses stand-ins and never contacts OpenAI.
+services:
+  runner:
+    environment:
+      MATBOOK_TRANSCRIBER: stub
+      MATBOOK_CODEX_BIN: /opt/fake_codex.py
+    volumes:
+      - ./runner/tests/fake_codex.py:/opt/fake_codex.py:ro
+    command: [matbook-analyze, --watch, --poll, '1']

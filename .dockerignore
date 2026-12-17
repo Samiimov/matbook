@@ -8,6 +8,12 @@
 !server/sample/*.svg
 !server/sample/*.webm
 !server/sample/manifest.json
+!runner/
+!runner/pyproject.toml
+!runner/uv.lock
+!runner/matbook_runner/
+!runner/matbook_runner/*.py
+!runner/matbook_runner/*.md
 !web/
 !web/package*.json
 !web/tsconfig.json
