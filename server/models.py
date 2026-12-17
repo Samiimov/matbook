@@ -30,6 +30,7 @@ class Step(BaseModel):
     detail: str = ""
     stillId: Literal["step"] | None = None
     clipId: Literal["loop"] | None = None
+    excerptId: UUID | None = None
     citations: list[Citation] = []
 
 

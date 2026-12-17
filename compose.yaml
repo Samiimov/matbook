@@ -16,13 +16,29 @@ services:
       db:
         condition: service_healthy
     networks: [private, default]
-    ports: ['127.0.0.1:8080:8080']
+    volumes:
+      - ${MATBOOK_MEDIA_DIR:-empty}:/mnt/videos:ro
+      - excerpts:/app/excerpts:ro
+    ports: ['127.0.0.1:${MATBOOK_PORT:-8080}:8080']
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/techniques')"]
       interval: 3s
       retries: 10
+  worker:
+    build: .
+    command: [python, -m, server.worker]
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [private]
+    restart: on-failure
+    volumes:
+      - ${MATBOOK_MEDIA_DIR:-empty}:/mnt/videos:ro
+      - excerpts:/app/excerpts
 networks:
   private:
     internal: true
 volumes:
   data:
+  empty:
+  excerpts:

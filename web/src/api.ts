@@ -12,7 +12,17 @@ export type Source = {
   notes: string
 }
 export type Citation = { sourceId: string; startMs: number; endMs: number }
+export type Excerpt = {
+  originalAvailable?: boolean
+  id: string
+  status: 'queued' | 'running' | 'failed' | 'blocked' | 'completed' | 'canceled'
+  error: string | null
+  name: string
+  startMs: number
+  endMs: number
+}
 export type Step = {
+  excerptId?: string | null
   cue: string
   detail: string
   stillId: string | null

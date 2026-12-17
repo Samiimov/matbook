@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import db, editing, library
+from . import db, editing, library, media
 
 
 def create_app(database: str = db.DATABASE) -> FastAPI:
@@ -15,6 +15,9 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
 
     app = FastAPI(lifespan=lifespan)
     app.state.database = database
+    app.state.media_root = media.ROOT
+    app.state.output = media.OUTPUT
+    app.include_router(media.router)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
     )

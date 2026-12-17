@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { MediaPicker } from './MediaPicker'
 import {
   type Guide,
   type Draft,
@@ -210,6 +211,12 @@ export function Editor({ current }: { current?: Guide }) {
                   onChange={(e) => updateStep(i, { detail: e.target.value })}
                 />
               </label>
+              <MediaPicker
+                value={step.excerptId}
+                onChange={(excerptId) =>
+                  updateStep(i, { excerptId, stillId: null, clipId: null })
+                }
+              />
               {step.citations.map((c, j) => (
                 <section key={j}>
                   <label>

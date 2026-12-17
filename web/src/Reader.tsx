@@ -1,11 +1,27 @@
-import { useState } from 'react'
-import { type Guide, type Step, labels, url, review } from './api'
+import { useEffect, useState } from 'react'
+import {
+  type Excerpt,
+  request,
+  type Guide,
+  type Step,
+  labels,
+  url,
+  review,
+} from './api'
 
 function Media({ step, index }: { step: Step; index: number }) {
   const [playing, play] = useState(false)
   const [missing, fail] = useState(false)
   const [broken, hide] = useState(false)
-  if (!step.stillId && !step.clipId) return null
+  const local = step.excerptId ? '/api/excerpts/' + step.excerptId : null
+  const [meta, setMeta] = useState<Excerpt>()
+  useEffect(() => {
+    if (local)
+      request<Excerpt>(local)
+        .then(setMeta)
+        .catch(() => setMeta(undefined))
+  }, [local])
+  if (!local && !step.stillId && !step.clipId) return null
   return (
     <div>
       {playing ? (
@@ -14,16 +30,16 @@ function Media({ step, index }: { step: Step; index: number }) {
           muted
           loop
           playsInline
-          src={'/api/sample/' + step.clipId}
+          src={local ? local + '/clip' : '/api/sample/' + step.clipId}
           onError={() => {
             play(false)
             fail(true)
           }}
         />
-      ) : step.stillId && !broken ? (
+      ) : (local || step.stillId) && !broken ? (
         <img
           alt={`Step ${index + 1} illustration`}
-          src={'/api/sample/' + step.stillId}
+          src={local ? local + '/still' : '/api/sample/' + step.stillId}
           onError={() => hide(true)}
         />
       ) : (
@@ -33,13 +49,28 @@ function Media({ step, index }: { step: Step; index: number }) {
         {missing ? (
           <small>Clip unavailable</small>
         ) : (
-          step.clipId && (
+          (local || step.clipId) && (
             <button className="chip" onClick={() => play(!playing)}>
               {playing ? 'Pause loop' : 'Play loop'}
             </button>
           )
         )}
-        <small>Sample media · 4s</small>
+        {!local ? (
+          <small>Sample media · 4s</small>
+        ) : meta?.originalAvailable === false ? (
+          <small>Original unavailable</small>
+        ) : meta ? (
+          <a
+            className="original"
+            target="_blank"
+            rel="noreferrer"
+            href={`${local}/original#t=${meta.startMs / 1000}`}
+          >
+            {meta.name} · {time(meta.startMs)}–{time(meta.endMs)} ↗
+          </a>
+        ) : (
+          <small>Local excerpt</small>
+        )}
       </div>
     </div>
   )
@@ -120,7 +151,7 @@ export function Reader({
             <article
               key={`${deep}-${i}`}
               data-testid="step"
-              className={step.stillId ? 'split' : ''}
+              className={step.stillId || step.excerptId ? 'split' : ''}
             >
               <Media step={step} index={i} />
               <div aria-live="polite">
