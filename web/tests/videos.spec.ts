@@ -1,0 +1,43 @@
+import { test, expect } from '@playwright/test'
+
+test('browse videos by folder', async ({ page }) => {
+  await page.goto('/?view=videos')
+  const folders = page.getByTestId('folder')
+  const videos = page.getByTestId('video')
+  await expect(folders).toHaveText([
+    /Course.*3 videos/,
+    /Series.*1 video · 1 analyzed/,
+  ])
+  await expect(videos).toHaveCount(0)
+
+  await folders.filter({ hasText: 'Course' }).click()
+  await expect(page).toHaveURL(/folder=Course/)
+  await expect(page.getByTestId('breadcrumb')).toHaveText(
+    /Videos\s*›\s*Course$/,
+  )
+  await expect(
+    page.getByRole('button', { name: /Analyze this folder/ }),
+  ).toContainText('3 videos')
+  await expect(folders).toHaveText([/Part 1.*2 videos/])
+  await expect(videos).toHaveText([/Intro\.mp4/])
+
+  await folders.click()
+  await expect(videos).toHaveText([/Drill 2\.mp4/, /Drill 10\.mp4/])
+  await page.goBack()
+  await expect(page.getByTestId('breadcrumb')).toHaveText(
+    /Videos\s*›\s*Course$/,
+  )
+
+  await page.getByRole('searchbox').fill('drill 1')
+  await expect(videos).toHaveText([/Part 1\/Drill 10\.mp4/])
+  await expect(folders).toHaveCount(0)
+  await page.getByRole('searchbox').fill('')
+  await page
+    .getByTestId('breadcrumb')
+    .getByRole('link', { name: 'Videos' })
+    .click()
+  await expect(folders).toHaveCount(2)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+})

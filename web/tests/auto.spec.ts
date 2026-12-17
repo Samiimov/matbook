@@ -8,8 +8,8 @@ test('analyze a whole folder, then again', async ({ page, request }) => {
     ).length
 
   await page.goto('/?view=videos')
-  const folder = page.getByTestId('folder').filter({ hasText: 'Series' })
-  await folder.getByRole('button', { name: 'Analyze' }).click()
+  await page.getByTestId('folder').filter({ hasText: 'Series' }).click()
+  await page.getByRole('button', { name: /Analyze this folder/ }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByTestId('summary')).toContainText('1 video')
   await expect(dialog.getByTestId('summary')).toContainText(
@@ -30,12 +30,8 @@ test('analyze a whole folder, then again', async ({ page, request }) => {
   await expect(page.getByText('Check in video:')).toBeVisible()
   const before = await knees()
 
-  await page.goto('/?view=videos')
-  await page
-    .getByTestId('folder')
-    .filter({ hasText: 'Series' })
-    .getByRole('button', { name: 'Analyze' })
-    .click()
+  await page.goto('/?view=videos&folder=Series')
+  await page.getByRole('button', { name: /Analyze this folder/ }).click()
   await expect(dialog).toContainText('Nothing to analyze here')
   await expect(dialog.getByRole('button', { name: 'Confirm' })).toBeDisabled()
   await dialog.getByLabel(/Analyze again/).check()

@@ -39,13 +39,30 @@ function ModeSelect({
   )
 }
 
+/** Natural order: "Vol 2" before "Vol 10". */
+const collator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+})
+
 function folders(videos: Video[]) {
   const all = new Set<string>()
   for (const v of videos) {
     const parts = v.folder ? v.folder.split('/') : []
     parts.forEach((_, i) => all.add(parts.slice(0, i + 1).join('/')))
   }
-  return [...all].sort()
+  return [...all].sort(collator.compare)
+}
+
+const inside = (path: string, folder: string) =>
+  !folder || path === folder || path.startsWith(folder + '/')
+
+function currentFolder() {
+  return new URLSearchParams(location.search).get('folder') ?? ''
+}
+
+function count(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 export function Videos() {
@@ -54,6 +71,8 @@ export function Videos() {
   const [error, setError] = useState('')
   const [analyzing, setAnalyzing] = useState<Video>()
   const [target, setTarget] = useState<string>()
+  const [folder, setFolder] = useState(currentFolder)
+  const [query, setQuery] = useState('')
 
   async function load() {
     try {
@@ -69,7 +88,19 @@ export function Videos() {
   }
   useEffect(() => {
     load()
+    const back = () => {
+      setFolder(currentFolder())
+      setQuery('')
+    }
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
   }, [])
+  function open(path: string) {
+    history.pushState(null, '', url({ view: 'videos', folder: path }))
+    setFolder(path)
+    setQuery('')
+    scrollTo(0, 0)
+  }
   async function change(path: string, mode: Mode | null) {
     setError('')
     try {
@@ -81,13 +112,63 @@ export function Videos() {
   }
   const explicit = (path: string) =>
     settings.find((s) => s.path === path)?.mode ?? ''
+  const all = videos ?? []
+  const below = all.filter((v) => inside(v.name, folder))
+  const analyzed = (list: Video[]) =>
+    list.filter((v) => v.status === 'analyzed').length
+  const children = folders(all).filter(
+    (f) =>
+      f.split('/').length === (folder ? folder.split('/').length + 1 : 1) &&
+      inside(f, folder),
+  )
+  const words = query.trim().toLowerCase()
+  const shown = words
+    ? below.filter((v) => v.name.toLowerCase().includes(words))
+    : below.filter((v) => v.folder === folder)
+  shown.sort((x, y) => collator.compare(x.name, y.name))
+  const crumbs = folder ? folder.split('/') : []
+  const relative = (name: string) =>
+    folder ? name.slice(folder.length + 1) : name
+  const privacyPaths = [
+    ...(folder ? [folder] : []),
+    ...children,
+    ...all.filter((v) => v.folder === folder).map((v) => v.name),
+  ]
   return (
     <>
-      <h1>Videos</h1>
-      <p>
-        Analyze a whole folder or video: Matbook transcribes each video on your
-        computer, splits it into sections and drafts the techniques with Codex.
-      </p>
+      <div className="crumbs" data-testid="breadcrumb">
+        <a
+          href={url({ view: 'videos', folder: '' })}
+          onClick={(e) => {
+            e.preventDefault()
+            open('')
+          }}
+        >
+          Videos
+        </a>
+        {crumbs.map((part, i) => {
+          const path = crumbs.slice(0, i + 1).join('/')
+          return (
+            <span key={path}>
+              {' › '}
+              {i === crumbs.length - 1 ? (
+                <span className="here">{part}</span>
+              ) : (
+                <a
+                  href={url({ view: 'videos', folder: path })}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    open(path)
+                  }}
+                >
+                  {part}
+                </a>
+              )}
+            </span>
+          )
+        })}
+      </div>
+      <h1>{crumbs.at(-1) ?? 'Videos'}</h1>
       {error && <p role="alert">{error}</p>}
       {!videos && !error && <p>Loading…</p>}
       {videos?.length === 0 && (
@@ -98,23 +179,57 @@ export function Videos() {
       )}
       {!!videos?.length && (
         <>
-          {folders(videos).length > 0 && <h2>Folders</h2>}
-          {folders(videos).map((f) => (
-            <article
-              key={f}
-              data-testid="folder"
-              className="row spread setting"
-            >
-              <b>{f}</b>
-              <button className="dark" onClick={() => setTarget(f)}>
-                Analyze
-              </button>
-            </article>
-          ))}
-          <h2>Videos</h2>
-          {videos.map((v) => (
+          <input
+            type="search"
+            aria-label="Search videos in this folder"
+            placeholder={
+              folder ? `Search in ${crumbs.at(-1)}…` : 'Search all videos…'
+            }
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {folder && !words && (
+            <button className="dark wide" onClick={() => setTarget(folder)}>
+              Analyze this folder · {count(below.length, 'video')} ·{' '}
+              {analyzed(below)} analyzed
+            </button>
+          )}
+          {!words &&
+            children.map((f) => {
+              const contained = all.filter((v) => inside(v.name, f))
+              const done = analyzed(contained)
+              return (
+                <a
+                  key={f}
+                  data-testid="folder"
+                  className="entry"
+                  href={url({ view: 'videos', folder: f })}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    open(f)
+                  }}
+                >
+                  <span>📁 {f.split('/').at(-1)}</span>
+                  <small>
+                    {count(contained.length, 'video')}
+                    {done ? ` · ${done} analyzed` : ''} ›
+                  </small>
+                </a>
+              )
+            })}
+          {words && shown.length === 0 && <p>No videos match.</p>}
+          {shown.map((v) => (
             <article key={v.id} data-testid="video" className="setting">
-              <h3>{v.name}</h3>
+              <div className="row spread">
+                <h3>
+                  🎬 {words ? relative(v.name) : v.name.split('/').at(-1)}
+                </h3>
+                {v.status && (
+                  <small className={'badge ' + v.status}>
+                    {v.status === 'analyzed' ? 'Analyzed' : 'In progress'}
+                  </small>
+                )}
+              </div>
               {v.mode === 'local-only' && (
                 <small>
                   Local only: nothing can be sent, so it cannot be analyzed.
@@ -137,45 +252,48 @@ export function Videos() {
               </div>
             </article>
           ))}
-          <details className="advanced">
-            <summary>Advanced: what may be sent</summary>
-            <p>
-              <b>Transcript + stills</b> (default) sends the transcript and up
-              to 24 stills per section. <b>Transcript only</b> sends text only.{' '}
-              <b>Local only</b> sends nothing and blocks analysis. A video uses
-              the nearest setting above it. Audio always stays on your computer.
-            </p>
-            {[...folders(videos), ...videos.map((v) => v.name)].map((path) => {
-              const video = videos.find((v) => v.name === path)
-              return (
-                <div
-                  key={path}
-                  data-testid="privacy"
-                  className="row spread setting"
-                >
-                  <span>
-                    {path}
-                    {video && (
-                      <small>
-                        {' '}
-                        · {modeLabels[video.mode]}
-                        {video.modeFrom && video.modeFrom !== video.name
-                          ? ' · from ' + video.modeFrom
-                          : video.modeFrom
-                            ? ' · set for this video'
-                            : ' · default'}
-                      </small>
-                    )}
-                  </span>
-                  <ModeSelect
-                    path={path}
-                    value={explicit(path)}
-                    onChange={(m) => change(path, m)}
-                  />
-                </div>
-              )
-            })}
-          </details>
+          {privacyPaths.length > 0 && (
+            <details className="advanced">
+              <summary>Advanced: what may be sent</summary>
+              <p>
+                <b>Transcript + stills</b> (default) sends the transcript and up
+                to 24 stills per section. <b>Transcript only</b> sends text
+                only. <b>Local only</b> sends nothing and blocks analysis. A
+                video uses the nearest setting above it. Audio always stays on
+                your computer.
+              </p>
+              {privacyPaths.map((path) => {
+                const video = all.find((v) => v.name === path)
+                return (
+                  <div
+                    key={path}
+                    data-testid="privacy"
+                    className="row spread setting"
+                  >
+                    <span>
+                      {path}
+                      {video && (
+                        <small>
+                          {' '}
+                          · {modeLabels[video.mode]}
+                          {video.modeFrom && video.modeFrom !== video.name
+                            ? ' · from ' + video.modeFrom
+                            : video.modeFrom
+                              ? ' · set for this video'
+                              : ' · default'}
+                        </small>
+                      )}
+                    </span>
+                    <ModeSelect
+                      path={path}
+                      value={explicit(path)}
+                      onChange={(m) => change(path, m)}
+                    />
+                  </div>
+                )
+              })}
+            </details>
+          )}
         </>
       )}
       {analyzing && (

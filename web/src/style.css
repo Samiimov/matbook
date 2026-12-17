@@ -370,3 +370,52 @@ code {
   padding: 8px 0;
   border-top: 1px solid #e5ebe3;
 }
+.crumbs {
+  font-size: 14px;
+  color: #526a66;
+  margin-bottom: 6px;
+}
+.crumbs a {
+  color: #286858;
+  font-weight: 600;
+}
+.entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: white;
+  border: 1px solid #dae1d9;
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin: 8px 0;
+  font-weight: 600;
+}
+.entry:hover {
+  border-color: #327571;
+}
+.entry small {
+  white-space: nowrap;
+}
+.wide {
+  width: 100%;
+  margin: 12px 0;
+}
+.badge {
+  border-radius: 20px;
+  padding: 3px 10px;
+  background: #e5ebe3;
+  white-space: nowrap;
+}
+.badge.analyzed {
+  background: #d5f996;
+}
+.setting h3 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.crumbs .here {
+  font-weight: 600;
+  color: #172f30;
+}

@@ -11,10 +11,15 @@ MATBOOK_CODEX_DIR=$PWD/.tmp/codex  # the stand-in Codex needs no sign-in
 export MATBOOK_CODEX_DIR MATBOOK_UID=$(id -u) MATBOOK_GID=$(id -g)
 MATBOOK_MEDIA_DIR=$(mktemp -d)
 export MATBOOK_MEDIA_DIR
-trap 'dt down --volumes; rm -rf .tmp/codex; rm -f "$MATBOOK_MEDIA_DIR/Series/Training.mp4"; rmdir "$MATBOOK_MEDIA_DIR/Series" "$MATBOOK_MEDIA_DIR"' EXIT
+trap 'dt down --volumes; rm -rf .tmp/codex; rm -f "$MATBOOK_MEDIA_DIR/Series/Training.mp4" "$MATBOOK_MEDIA_DIR/Course/Intro.mp4" "$MATBOOK_MEDIA_DIR/Course/Part 1/Drill 2.mp4" "$MATBOOK_MEDIA_DIR/Course/Part 1/Drill 10.mp4"; rmdir "$MATBOOK_MEDIA_DIR/Course/Part 1" "$MATBOOK_MEDIA_DIR/Course" "$MATBOOK_MEDIA_DIR/Series" "$MATBOOK_MEDIA_DIR"' EXIT
 mkdir "$MATBOOK_MEDIA_DIR/Series"
 chmod 755 "$MATBOOK_MEDIA_DIR" "$MATBOOK_MEDIA_DIR/Series"
 ffmpeg -v error -f lavfi -i testsrc2=size=320x240:rate=24 -f lavfi -i sine=frequency=300 -t 12 -threads 1 "$MATBOOK_MEDIA_DIR/Series/Training.mp4"
+mkdir -p "$MATBOOK_MEDIA_DIR/Course/Part 1"
+chmod 755 "$MATBOOK_MEDIA_DIR/Course" "$MATBOOK_MEDIA_DIR/Course/Part 1"
+for name in "Course/Intro.mp4" "Course/Part 1/Drill 2.mp4" "Course/Part 1/Drill 10.mp4"; do
+  cp "$MATBOOK_MEDIA_DIR/Series/Training.mp4" "$MATBOOK_MEDIA_DIR/$name"
+done
 (cd runner && uv run -q pytest -q tests)
 chmod +x runner/tests/fake_codex.py
 dt up -d --build --wait
@@ -24,7 +29,7 @@ dt run --rm --no-deps -T --entrypoint sh runner -c \
   'codex sandbox -- true && ! codex sandbox -- sh -c "touch /codex/probe" 2>/dev/null && ! test -e /codex/probe'
 echo "Codex sandbox OK in runner container"
 dt run --rm app python -m server.demo
-(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts tests/auto.spec.ts)
+(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts tests/auto.spec.ts tests/videos.spec.ts)
 dt restart
 dt up -d --wait
 python3 - <<'PY'

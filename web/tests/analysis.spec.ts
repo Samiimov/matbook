@@ -4,13 +4,12 @@ test('analyze a section and review the AI draft', async ({ page }) => {
   test.setTimeout(60000)
   await page.goto('/')
   await page.getByRole('link', { name: 'Videos' }).click()
+  await page.getByTestId('folder').filter({ hasText: 'Series' }).click()
   await page.getByText('Advanced: what may be sent').click()
   await page
     .getByLabel('Privacy for Series', { exact: true })
     .selectOption('transcript-only')
-  const row = page
-    .getByTestId('video')
-    .filter({ hasText: 'Series/Training.mp4' })
+  const row = page.getByTestId('video').filter({ hasText: 'Training.mp4' })
   const privacy = page
     .getByTestId('privacy')
     .filter({ hasText: 'Series/Training.mp4' })

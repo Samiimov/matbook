@@ -500,3 +500,18 @@ def test_whole_video_audio_timeout_scales():
 
     assert audio_timeout(10_000) == 300
     assert audio_timeout(6 * 3600_000) >= 3 * 3600
+
+
+def test_video_status(empty, database, series, run_in_db):
+    root, output = series
+
+    def status(name):
+        (video,) = [v for v in empty.get("/api/videos").json() if v["name"] == name]
+        return video["status"]
+
+    assert status("Series/Vol 2.mp4") is None
+    assert status("Series/Vol 1.mp4") == "active"  # its run is analyzing
+    _key, _run, section = run_in_db
+    section(0, "ready", [knee(1000, 5000)])
+    drain(database, root, output)
+    assert status("Series/Vol 1.mp4") == "analyzed"
