@@ -1,0 +1,206 @@
+import { useState } from 'react'
+import { type Guide, type Step, labels, url, review } from './api'
+
+function Media({ step, index }: { step: Step; index: number }) {
+  const [playing, play] = useState(false)
+  const [missing, fail] = useState(false)
+  const [broken, hide] = useState(false)
+  if (!step.stillId && !step.clipId) return null
+  return (
+    <div>
+      {playing ? (
+        <video
+          autoPlay
+          muted
+          loop
+          playsInline
+          src={'/api/sample/' + step.clipId}
+          onError={() => {
+            play(false)
+            fail(true)
+          }}
+        />
+      ) : step.stillId && !broken ? (
+        <img
+          alt={`Step ${index + 1} illustration`}
+          src={'/api/sample/' + step.stillId}
+          onError={() => hide(true)}
+        />
+      ) : (
+        <p>Still unavailable</p>
+      )}
+      <div className="row">
+        {missing ? (
+          <small>Clip unavailable</small>
+        ) : (
+          step.clipId && (
+            <button className="chip" onClick={() => play(!playing)}>
+              {playing ? 'Pause loop' : 'Play loop'}
+            </button>
+          )
+        )}
+        <small>Sample media · 4s</small>
+      </div>
+    </div>
+  )
+}
+
+function time(ms: number) {
+  return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+}
+
+export function Reader({
+  guide: g,
+  onChange,
+}: {
+  guide: Guide
+  onChange: (guide: Guide) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [pendingTested, setPendingTested] = useState<boolean>()
+  const [error, setError] = useState('')
+  async function mark(change: Parameters<typeof review>[1]) {
+    setPendingTested(change.tested)
+    setBusy(true)
+    setError('')
+    try {
+      onChange(await review(g, change))
+    } catch (e) {
+      setError(
+        e instanceof Error && e.message === '409'
+          ? 'A newer guide exists. Reload to review it.'
+          : 'Review not saved. Try again.',
+      )
+    } finally {
+      setBusy(false)
+      setPendingTested(undefined)
+    }
+  }
+  const p = new URLSearchParams(location.search)
+  const initial = Number(p.get('step'))
+  const [index, setIndex] = useState(g.steps[initial] ? initial : 0)
+  const [deep, setDeep] = useState(p.get('mode') === 'study')
+  function move(i: number, study = deep) {
+    history.replaceState(
+      null,
+      '',
+      url({ step: String(i), mode: study ? 'study' : '' }),
+    )
+    setIndex(i)
+    setDeep(study)
+  }
+  return (
+    <>
+      <div className="row spread">
+        <a
+          aria-label="Library"
+          className="back"
+          href={url({ guide: '', step: '', mode: '' })}
+        >
+          Library
+        </a>
+        <small>
+          {g.position} · {g.role}
+        </small>
+      </div>
+      <h1>{g.name}</h1>
+      <small data-testid="status">{labels[g.status]}</small> ·{' '}
+      <small>{g.tags.map((t) => '#' + t).join(' ')}</small>
+      <section className="row">
+        <button aria-pressed={!deep} onClick={() => move(index, false)}>
+          Quick review
+        </button>
+        <button aria-pressed={deep} onClick={() => move(index, true)}>
+          Detailed study
+        </button>
+      </section>
+      {g.steps.map(
+        (step, i) =>
+          (deep || index === i) && (
+            <article
+              key={`${deep}-${i}`}
+              data-testid="step"
+              className={step.stillId ? 'split' : ''}
+            >
+              <Media step={step} index={i} />
+              <div aria-live="polite">
+                <b>
+                  Step {i + 1} of {g.steps.length}
+                </b>
+                <h2>{step.cue}</h2>
+                <p>{step.detail}</p>
+                {step.citations.length ? (
+                  step.citations.map((c, j) => (
+                    <small className="cite" key={j}>
+                      {g.sources.find((s) => s.id === c.sourceId)?.title} ·{' '}
+                      {time(c.startMs)}–{time(c.endMs)}
+                    </small>
+                  ))
+                ) : (
+                  <small>Manual step</small>
+                )}
+                {!deep && (
+                  <div className="row controls">
+                    <button disabled={!index} onClick={() => move(index - 1)}>
+                      Back step
+                    </button>
+                    <button
+                      className="dark"
+                      disabled={index === g.steps.length - 1}
+                      onClick={() => move(index + 1)}
+                    >
+                      Next step
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
+          ),
+      )}
+      {g.sources.length > 0 && (
+        <details open={deep}>
+          <summary>Instructor notes & sources ({g.sources.length})</summary>
+          {g.sources.map((s) => (
+            <article data-testid="source" key={s.id}>
+              <b>{s.instructor}</b>
+              <h2>{s.title}</h2>
+              <p>{s.notes}</p>
+            </article>
+          ))}
+        </details>
+      )}
+      <section className="row">
+        {busy ? (
+          <span>Saving…</span>
+        ) : (
+          <a className="btn dark" href={url({ edit: '1' })}>
+            Edit guide
+          </a>
+        )}
+        {g.status !== 'verified' && (
+          <button disabled={busy} onClick={() => mark({ status: 'verified' })}>
+            Verify
+          </button>
+        )}
+        {g.status !== 'needs-correction' && (
+          <button
+            disabled={busy}
+            onClick={() => mark({ status: 'needs-correction' })}
+          >
+            Flag for correction
+          </button>
+        )}
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={pendingTested ?? g.tested}
+            disabled={busy}
+            onChange={(e) => mark({ tested: e.target.checked })}
+          />
+          Personally tested
+        </label>
+      </section>
+      {error && <p role="alert">{error}</p>}
+    </>
+  )
+}
