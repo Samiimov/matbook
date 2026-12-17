@@ -359,3 +359,14 @@ code {
 .setting > .dark {
   margin-top: 10px;
 }
+.advanced {
+  margin-top: 24px;
+}
+.advanced summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.run {
+  padding: 8px 0;
+  border-top: 1px solid #e5ebe3;
+}

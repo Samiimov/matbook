@@ -53,6 +53,7 @@ export function Videos() {
   const [settings, setSettings] = useState<Setting[]>([])
   const [error, setError] = useState('')
   const [analyzing, setAnalyzing] = useState<Video>()
+  const [target, setTarget] = useState<string>()
 
   async function load() {
     try {
@@ -84,69 +85,254 @@ export function Videos() {
     <>
       <h1>Videos</h1>
       <p>
-        Choose what may be sent to OpenAI for each folder or video. A video uses
-        the nearest setting above it; without one, transcript + stills. Audio
-        always stays on your computer.
+        Analyze a whole folder or video: Matbook transcribes each video on your
+        computer, splits it into sections and drafts the techniques with Codex.
       </p>
       {error && <p role="alert">{error}</p>}
       {!videos && !error && <p>Loading…</p>}
       {videos?.length === 0 && (
         <p>
-          No videos found. Mount your video folder as described in the README.
+          No videos found. Set the video folder or share in matbook.env as
+          described in the README.
         </p>
       )}
       {!!videos?.length && (
         <>
           {folders(videos).length > 0 && <h2>Folders</h2>}
           {folders(videos).map((f) => (
-            <article key={f} className="row spread setting">
+            <article
+              key={f}
+              data-testid="folder"
+              className="row spread setting"
+            >
               <b>{f}</b>
-              <ModeSelect
-                path={f}
-                value={explicit(f)}
-                onChange={(m) => change(f, m)}
-              />
+              <button className="dark" onClick={() => setTarget(f)}>
+                Analyze
+              </button>
             </article>
           ))}
           <h2>Videos</h2>
           {videos.map((v) => (
             <article key={v.id} data-testid="video" className="setting">
               <h3>{v.name}</h3>
-              <div className="row spread">
-                <small>
-                  {modeLabels[v.mode]}
-                  {v.modeFrom && v.modeFrom !== v.name
-                    ? ' · from ' + v.modeFrom
-                    : v.modeFrom
-                      ? ' · set for this video'
-                      : ' · default'}
-                </small>
-                <ModeSelect
-                  path={v.name}
-                  value={explicit(v.name)}
-                  onChange={(m) => change(v.name, m)}
-                />
-              </div>
               {v.mode === 'local-only' && (
                 <small>
                   Local only: nothing can be sent, so it cannot be analyzed.
                 </small>
               )}
-              <button
-                className="dark"
-                disabled={v.mode === 'local-only'}
-                onClick={() => setAnalyzing(v)}
-              >
-                Analyze
-              </button>
+              <div className="row">
+                <button
+                  className="dark"
+                  disabled={v.mode === 'local-only'}
+                  onClick={() => setTarget(v.name)}
+                >
+                  Analyze
+                </button>
+                <button
+                  disabled={v.mode === 'local-only'}
+                  onClick={() => setAnalyzing(v)}
+                >
+                  Analyze part…
+                </button>
+              </div>
             </article>
           ))}
+          <details className="advanced">
+            <summary>Advanced: what may be sent</summary>
+            <p>
+              <b>Transcript + stills</b> (default) sends the transcript and up
+              to 24 stills per section. <b>Transcript only</b> sends text only.{' '}
+              <b>Local only</b> sends nothing and blocks analysis. A video uses
+              the nearest setting above it. Audio always stays on your computer.
+            </p>
+            {[...folders(videos), ...videos.map((v) => v.name)].map((path) => {
+              const video = videos.find((v) => v.name === path)
+              return (
+                <div
+                  key={path}
+                  data-testid="privacy"
+                  className="row spread setting"
+                >
+                  <span>
+                    {path}
+                    {video && (
+                      <small>
+                        {' '}
+                        · {modeLabels[video.mode]}
+                        {video.modeFrom && video.modeFrom !== video.name
+                          ? ' · from ' + video.modeFrom
+                          : video.modeFrom
+                            ? ' · set for this video'
+                            : ' · default'}
+                      </small>
+                    )}
+                  </span>
+                  <ModeSelect
+                    path={path}
+                    value={explicit(path)}
+                    onChange={(m) => change(path, m)}
+                  />
+                </div>
+              )
+            })}
+          </details>
         </>
       )}
       {analyzing && (
         <Analyze video={analyzing} close={() => setAnalyzing(undefined)} />
       )}
+      {target && (
+        <AnalyzeAll path={target} close={() => setTarget(undefined)} />
+      )}
     </>
+  )
+}
+
+type Preview = {
+  videos: { name: string; durationMs: number | null; skip: string | null }[]
+  totalMs: number
+  sections: number
+  sends: Mode
+}
+
+const skipLabels: Record<string, string> = {
+  analyzed: 'already analyzed',
+  'local-only': 'set to local only',
+  queued: 'already in an analysis',
+  'too-long': 'longer than 6 hours',
+  unreadable: 'cannot be read',
+}
+
+function hours(ms: number) {
+  const minutes = Math.round(ms / 60000)
+  return minutes < 60
+    ? `${Math.max(minutes, ms ? 1 : 0)} min`
+    : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+function AnalyzeAll({ path, close }: { path: string; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [again, setAgain] = useState(false)
+  const [preview, setPreview] = useState<Preview>()
+  const [instructor, setInstructor] = useState('')
+  const [focus, setFocus] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const modal = dialog.current!
+    modal.showModal()
+    return () => modal.close()
+  }, [])
+  useEffect(() => {
+    setPreview(undefined)
+    send<Preview>('/api/requests/preview', 'POST', { path, again })
+      .then(setPreview)
+      .catch(() =>
+        setError('Cannot list the videos. Check that the share is reachable.'),
+      )
+  }, [path, again])
+  const included = preview?.videos.filter((v) => !v.skip) ?? []
+  const skipped = preview?.videos.filter((v) => v.skip) ?? []
+  async function confirm() {
+    setBusy(true)
+    setError('')
+    const response = await fetch('/api/requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, again, instructor, focus }),
+    }).catch(() => null)
+    if (response?.ok) {
+      location.assign(url({ view: 'analyses' }))
+      return
+    }
+    setError(
+      response
+        ? await explain(response, 'Analysis not started.')
+        : 'Analysis not started. Check your connection.',
+    )
+    setBusy(false)
+  }
+  return (
+    <dialog ref={dialog} aria-label={'Analyze ' + path} onCancel={close}>
+      <div className="row spread">
+        <b>Analyze</b>
+        <button type="button" onClick={close}>
+          Close
+        </button>
+      </div>
+      <h2>{path}</h2>
+      {!preview && !error && <p>Checking the videos…</p>}
+      {preview && (
+        <>
+          <p className="disclosure" data-testid="summary">
+            {included.length} {included.length === 1 ? 'video' : 'videos'} ·{' '}
+            {hours(preview.totalMs)} · about {preview.sections} Codex{' '}
+            {preview.sections === 1 ? 'call' : 'calls'}.{' '}
+            {preview.sends === 'transcript-stills'
+              ? 'Transcripts and up to 24 stills per section'
+              : 'Transcripts'}{' '}
+            are sent to OpenAI through your Codex subscription
+            {focus.trim() ? ', with your focus notes' : ''}. Audio stays on your
+            computer.
+          </p>
+          {skipped.length > 0 && (
+            <details>
+              <summary>{skipped.length} skipped</summary>
+              <ul>
+                {skipped.map((v) => (
+                  <li key={v.name}>
+                    {v.name}: {skipLabels[v.skip!] ?? v.skip}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      )}
+      <fieldset disabled={busy}>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={again}
+            onChange={(e) => setAgain(e.target.checked)}
+          />
+          Analyze again (replaces earlier drafts you haven't touched)
+        </label>
+        <label>
+          Instructor
+          <input
+            maxLength={200}
+            value={instructor}
+            onChange={(e) => setInstructor(e.target.value)}
+          />
+        </label>
+        <label>
+          Focus notes
+          <textarea
+            maxLength={1000}
+            placeholder="Only passing. Skip the intro talk."
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+          />
+        </label>
+        <small>{focus.length}/1000</small>
+        {preview && included.length === 0 && (
+          <p>
+            Nothing to analyze here. Tick “Analyze again” to include analyzed
+            videos.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button
+          className="dark"
+          type="button"
+          disabled={!preview || included.length === 0}
+          onClick={confirm}
+        >
+          Confirm
+        </button>
+      </fieldset>
+    </dialog>
   )
 }
 

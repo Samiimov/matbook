@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis, db, editing, library, media, privacy, runner_api
+from . import analysis, db, editing, library, media, privacy, requests, runner_api
 
 
 def runner_token() -> str:
@@ -63,6 +63,7 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     app.include_router(media.router)
     app.include_router(privacy.router)
     app.include_router(analysis.router)
+    app.include_router(requests.router)
     app.state.runner_token = runner_token()
     origin = public_origin()
     app.state.public_origins = {origin} if origin else set()

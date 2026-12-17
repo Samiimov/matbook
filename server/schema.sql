@@ -51,3 +51,50 @@ CREATE TABLE IF NOT EXISTS privacy (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS active_excerpt ON excerpts(video_id, start_ms, end_ms, frame_ms)
     WHERE status IN ('queued','running','completed');
+
+-- Automatic analysis of whole videos and folders.
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'section';
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS run_id uuid;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS section_index integer;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS progress integer;
+CREATE TABLE IF NOT EXISTS requests (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    path text NOT NULL,
+    focus text NOT NULL DEFAULT '',
+    instructor text NOT NULL DEFAULT '',
+    again boolean NOT NULL DEFAULT false,
+    status text NOT NULL DEFAULT 'active',
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS video_runs (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    request_id uuid NOT NULL REFERENCES requests ON DELETE CASCADE,
+    position integer NOT NULL,
+    video_id text NOT NULL,
+    name text NOT NULL,
+    mode text NOT NULL,
+    status text NOT NULL DEFAULT 'queued',
+    error text,
+    drafts uuid[] NOT NULL DEFAULT '{}',
+    published_at timestamptz,
+    retry_of uuid
+);
+CREATE TABLE IF NOT EXISTS transcripts (
+    video_id text PRIMARY KEY,
+    name text NOT NULL,
+    segments jsonb NOT NULL,
+    duration_ms bigint NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS video_meta (
+    video_id text PRIMARY KEY,
+    duration_ms bigint NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key text PRIMARY KEY,
+    value text NOT NULL
+);
+-- One active run per video across all requests (two simultaneous requests cannot both queue it).
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_run ON video_runs(video_id)
+    WHERE status IN ('queued','transcribing','transcribed','analyzing');

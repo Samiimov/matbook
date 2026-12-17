@@ -24,7 +24,7 @@ dt run --rm --no-deps -T --entrypoint sh runner -c \
   'codex sandbox -- true && ! codex sandbox -- sh -c "touch /codex/probe" 2>/dev/null && ! test -e /codex/probe'
 echo "Codex sandbox OK in runner container"
 dt run --rm app python -m server.demo
-(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts)
+(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts tests/auto.spec.ts)
 dt restart
 dt up -d --wait
 python3 - <<'PY'

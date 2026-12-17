@@ -14,7 +14,7 @@ def stub(audio: Path) -> list[dict]:
     return [dict(s) for s in STUB]
 
 
-def whisper(audio: Path) -> list[dict]:
+def whisper(audio: Path, progress=lambda percent: None) -> list[dict]:
     """faster-whisper on the CPU. Times are relative to the start of the audio."""
     try:
         from faster_whisper import WhisperModel
@@ -27,16 +27,23 @@ def whisper(audio: Path) -> list[dict]:
         device="cpu",
         compute_type="int8",
     )
-    segments, _info = model.transcribe(str(audio), vad_filter=True)
-    return [
-        {
-            "startMs": round(s.start * 1000),
-            "endMs": round(s.end * 1000),
-            "text": s.text.strip(),
-        }
-        for s in segments
-        if s.text.strip()
-    ]
+    segments, info = model.transcribe(str(audio), vad_filter=True)
+    found = []
+    for s in segments:  # a generator: transcription happens while iterating
+        if info.duration:
+            progress(100 * s.end / info.duration)
+        if s.text.strip():
+            found.append(
+                {
+                    "startMs": round(s.start * 1000),
+                    "endMs": round(s.end * 1000),
+                    "text": s.text.strip(),
+                }
+            )
+    return found
+
+
+whisper.supports_progress = True
 
 
 def from_environment():

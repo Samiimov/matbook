@@ -61,14 +61,23 @@ Restore only into a new installation, before its first `./matbook up`. The dump 
 
 **Stills and loops from a video.** In the editor, at a step, choose **Choose video**, pick a start, a 3–8 second loop and optionally a still offset, then **Extract locally** and **Attach to step**. The worker creates a JPEG and a muted MP4. Extraction never edits a saved guide, and identical ranges reuse earlier results.
 
-**AI drafts.** Nothing is sent until you confirm.
+**AI drafts.** On **Videos**, choose **Analyze** on a folder (an instructional series, including subfolders) or on a single video. The confirmation lists the videos, their total length, roughly how many Codex calls it takes, and anything skipped: already analyzed, set to local only, already in another analysis, or longer than 6 hours. You can add an instructor and focus notes such as *"Only passing. Skip the intro talk."* Nothing is sent until you confirm.
 
-1. On **Videos**, set privacy per folder or per video. *Transcript + stills* (the default) sends the transcript and up to 24 stills. *Transcript only* sends text only. *Local only* blocks analysis. A video moved to another folder needs a new analysis.
-2. Choose **Analyze**: a 10-second to 20-minute section, plus optionally the instructor and focus notes such as *"Knee cut and backstep. Skip the takedowns."* The confirmation shows exactly what will be sent to OpenAI.
-3. The runner container transcribes the audio locally with Whisper, which never sends audio anywhere. It then calls Codex in its read-only sandbox, and Matbook checks the result before publishing anything.
-4. **Analyses** lists each job's progress, failure reason, **Retry** and **Cancel**, and links to its drafts. Drafts are marked *AI-generated* and have a still and loop per step, plus **Check in video:** questions where Codex was unsure. Edit and verify them like any guide.
+1. Each video is transcribed once, locally, with Whisper. Audio never leaves your computer, and the transcript is reused if you analyze the video again.
+2. Matbook splits the transcript into sections of about 12 minutes at natural pauses, overlapping by 1 minute, and asks Codex to draft the techniques in each section. By default, the transcript and up to 24 stills per section are sent to OpenAI.
+3. When all sections of a video are done, its drafts appear: AI-generated, with a still and loop per step, and **Check in video:** questions where Codex was unsure. The same technique found in two overlapping sections becomes one draft.
+4. **Analyses** shows progress per folder or video, for example *"Video 3 of 9 · Vol 3: Section 4 of 7"*, with **Pause**, **Resume**, **Cancel** and **Retry failed sections**. Videos run one at a time, and the next one is transcribed ahead.
 
-Analyses use your ChatGPT plan's Codex usage limit, the same one as your coding sessions. When it runs out, the job fails with "Codex usage limit reached — retry later", and a retry reuses the stored transcript.
+**Analyze again** includes videos analyzed before and replaces their earlier drafts that you haven't edited, verified or marked tested. Anything you've touched is kept. **Analyze part…** on a video still lets you choose one section by hand.
+
+What may be sent can be set per folder or video under **Advanced: what may be sent** on the Videos page:
+- **Transcript + stills** (the default) sends the transcript and stills.
+- **Transcript only** sends text only.
+- **Local only** blocks analysis.
+
+A video moved to another folder needs a new analysis.
+
+Analyses use your ChatGPT plan's Codex usage limit, the same one as your coding sessions. When the limit is reached, Matbook shows *"Waiting for the Codex limit to reset"* and tries again every 30 minutes. Transcription continues in the meantime. Other Codex failures are retried once; after that, the video is published without that section and you can use **Retry failed sections**.
 
 **Security notes.** Matbook has no login: protect it with Tailscale, and never publish the port. The database is reachable only by the app and worker. The runner container runs as your user, with no capabilities, a read-only filesystem, and no database or video access. It does relax Docker's seccomp and AppArmor profiles, because Codex's own read-only sandbox (bubblewrap) needs that. It mounts your Codex sign-in folder read-write so Codex can refresh the sign-in. To run the runner on another machine instead, see [runner/README.md](runner/README.md).
 

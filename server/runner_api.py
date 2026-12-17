@@ -93,13 +93,25 @@ class Claim(BaseModel):
     runner: str = Field(max_length=100)
 
 
+# Jobs of paused or canceled requests wait; manual analyses (no run) are always eligible.
+# During a Codex pause (usage limit reached) only transcription, which needs no Codex, runs.
+CLAIMABLE = """(run_id IS NULL OR EXISTS (
+    SELECT 1 FROM video_runs r JOIN requests q ON q.id = r.request_id
+    WHERE r.id = analyses.run_id AND q.status = 'active'))
+  AND (kind = 'transcribe' OR NOT EXISTS (
+    SELECT 1 FROM settings WHERE key = 'codex_paused_until' AND value::timestamptz > now()))"""
+CODEX_PAUSE = "interval '30 minutes'"
+SECTION_ATTEMPTS = 2
+
+
 @router.post("/claim")
 def claim(data: Claim, request: Request, conn: Database):
     seen(conn)
     while True:
         row = conn.execute(
-            """SELECT * FROM analyses
-               WHERE status='waiting' OR (status = ANY(%s) AND lease_until < now())
+            f"""SELECT * FROM analyses
+               WHERE (status='waiting' OR (status = ANY(%s) AND lease_until < now()))
+                 AND {CLAIMABLE}
                ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
             (list(WORKING),),
         ).fetchone()
@@ -119,7 +131,7 @@ def claim(data: Claim, request: Request, conn: Database):
             (lease, row["id"]),
         )
         stills = []
-        if mode == "transcript-stills":
+        if mode == "transcript-stills" and row["kind"] == "section":
             names = sorted(
                 (p.name for p in folder(request, row["id"]).glob("still-*.jpg")),
                 key=lambda n: int(n[6:-4]),
@@ -134,6 +146,7 @@ def claim(data: Claim, request: Request, conn: Database):
             tags.add(tag_row["tag"])
         return {
             "id": row["id"],
+            "kind": row["kind"],
             "lease": lease,
             "startMs": row["start_ms"],
             "endMs": row["end_ms"],
@@ -170,6 +183,7 @@ def still(
 
 class Beat(BaseModel):
     status: Literal["transcribing", "analyzing"]
+    progress: int | None = Field(default=None, ge=0, le=100)
 
 
 @router.post("/jobs/{key}/heartbeat")
@@ -187,7 +201,10 @@ def heartbeat(
     if mode == "local-only":
         block(conn, key, "This video is now set to local only.")
         return {"mode": mode, "canceled": True}
-    conn.execute("UPDATE analyses SET status=%s WHERE id=%s", (beat.status, key))
+    conn.execute(
+        "UPDATE analyses SET status=%s, progress=coalesce(%s, progress) WHERE id=%s",
+        (beat.status, beat.progress, key),
+    )
     return {"mode": mode, "canceled": False}
 
 
@@ -198,17 +215,22 @@ class Segment(BaseModel):
 
 
 class Transcript(BaseModel):
-    segments: list[Segment] = Field(max_length=5000)
+    segments: list[Segment] = Field(max_length=50_000)  # enough for a 6-hour video
 
 
 @router.post("/jobs/{key}/transcript")
 def transcript(key: UUID, data: Transcript, conn: Database, lease: Lease = NO_LEASE):
-    holder(conn, key, lease)
+    row = holder(conn, key, lease)
     from psycopg.types.json import Jsonb
 
+    segments = [s.model_dump() for s in data.segments]
+    if row["kind"] == "transcribe":
+        from .requests import store_transcript
+
+        store_transcript(conn, row, segments)
+        return {"ok": True}
     conn.execute(
-        "UPDATE analyses SET transcript=%s WHERE id=%s",
-        (Jsonb([s.model_dump() for s in data.segments]), key),
+        "UPDATE analyses SET transcript=%s WHERE id=%s", (Jsonb(segments), key)
     )
     return {"ok": True}
 
@@ -219,7 +241,24 @@ class Failure(BaseModel):
 
 @router.post("/jobs/{key}/failure")
 def failure(key: UUID, data: Failure, conn: Database, lease: Lease = NO_LEASE):
-    holder(conn, key, lease)
+    row = holder(conn, key, lease)
+    if row["kind"] == "section" and row["run_id"] is not None:
+        # Sections of whole-video runs wait out the Codex limit and get a second try.
+        if data.reason.startswith("Codex usage limit"):
+            conn.execute(
+                f"""INSERT INTO settings VALUES ('codex_paused_until', (now() + {CODEX_PAUSE})::text)
+                    ON CONFLICT (key) DO UPDATE SET value = excluded.value"""
+            )
+            status, attempts = "waiting", row["attempts"]
+        else:
+            attempts = row["attempts"] + 1
+            status = "waiting" if attempts < SECTION_ATTEMPTS else "failed"
+        conn.execute(
+            """UPDATE analyses SET status=%s, attempts=%s, error=%s, runner=NULL,
+               lease_until=NULL WHERE id=%s""",
+            (status, attempts, data.reason, key),
+        )
+        return {"ok": True}
     conn.execute(
         """UPDATE analyses SET status='failed', error=%s, runner=NULL, lease_until=NULL
            WHERE id=%s""",

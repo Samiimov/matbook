@@ -34,6 +34,7 @@ class Job:
         self.headers = {"X-Lease": data["lease"]}
         self.status = "transcribing"
         self.mode = data["mode"]
+        self.progress = None  # percent of the audio transcribed, for whole videos
         self.stop = threading.Event()
 
     def call(self, method, path, **kwargs):
@@ -47,11 +48,17 @@ class Job:
 
     def beat(self, status=None):
         self.status = status or self.status
-        reply = self.call("POST", "/heartbeat", json={"status": self.status}).json()
+        body = {"status": self.status}
+        if self.progress is not None:
+            body["progress"] = self.progress
+        reply = self.call("POST", "/heartbeat", json=body).json()
         self.mode = reply["mode"]
         if reply["canceled"]:
             self.stop.set()
         return reply
+
+    def report(self, percent: float):
+        self.progress = max(0, min(100, int(percent)))
 
     def keep_alive(self, every):
         while not self.stop.wait(every):
@@ -76,7 +83,10 @@ def process(job: Job, tmp: Path, transcriber, codex_bin):
     if segments is None:
         audio = job.download("/audio", tmp / "audio.flac")
         try:
-            relative = transcriber(audio)
+            if getattr(transcriber, "supports_progress", False):
+                relative = transcriber(audio, progress=job.report)
+            else:
+                relative = transcriber(audio)
         except Exception as error:  # Any decoder or model failure is reportable.
             raise CodexError(f"Transcription failed: {error}") from error
         segments = [
@@ -88,6 +98,8 @@ def process(job: Job, tmp: Path, transcriber, codex_bin):
             for s in relative
         ]
         job.call("POST", "/transcript", json={"segments": segments})
+        if data.get("kind") == "transcribe":
+            return  # A whole-video transcription ends here; sections are separate jobs.
     job.beat("analyzing")  # Recheck privacy immediately before anything is sent.
     if job.stop.is_set():
         raise Cancelled()

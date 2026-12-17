@@ -39,6 +39,7 @@ class FakeServer:
         self.claimed = False
         self.requests, self.posted = [], {}
         self.fail = {}  # path suffix -> HTTP status, or "connect"
+        self.beat_bodies = []
 
     def handler(self, request):
         assert request.headers["authorization"] == "Bearer secret"
@@ -60,6 +61,7 @@ class FakeServer:
         if "/stills/" in path:
             return httpx.Response(200, content=b"\xff\xd8 jpeg")
         if path.endswith("/heartbeat"):
+            self.beat_bodies.append(json.loads(request.content))
             beat = self.beats.pop(0) if self.beats else None
             return httpx.Response(
                 200, json=beat or {"mode": self.job["mode"], "canceled": False}
@@ -267,3 +269,24 @@ def test_network_error_does_not_stop_runner(codex):
     assert server.posted["failure"] == {
         "reason": "Lost contact with Matbook (network down)"
     }
+
+
+def test_transcribe_job_never_calls_codex(codex):
+    server = FakeServer()
+    server.job.update(kind="transcribe", stills=[], endMs=0)
+    assert go(server) == 1
+    assert codex() == []
+    assert server.posted == {"transcript": {"segments": SEGMENTS}}
+
+
+def test_transcription_progress_in_heartbeats(codex):
+    def slow(audio, progress):
+        progress(50)
+        time.sleep(0.5)
+        return SEGMENTS
+
+    slow.supports_progress = True
+    server = FakeServer()
+    server.job.update(kind="transcribe", stills=[])
+    go(server, transcriber=slow, heartbeat_every=0.1)
+    assert {"status": "transcribing", "progress": 50} in server.beat_bodies

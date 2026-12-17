@@ -75,7 +75,7 @@ class AIResult(BaseModel, extra="forbid"):
     techniques: list[AITechnique]
 
 
-MAX_TECHNIQUES, MAX_STEPS, MAX_QUESTIONS = 5, 30, 10
+MAX_TECHNIQUES, MAX_STEPS, MAX_QUESTIONS = 8, 30, 10
 
 
 def loop_for(start_ms, end_ms, still_ms, section_start, section_end):
@@ -98,10 +98,8 @@ def validate_result(data, start_ms: int, end_ms: int):
         first = error.errors()[0]
         where = ".".join(str(p) for p in first["loc"]) or "result"
         raise ValueError(f"AI output rejected: {where}: {first['msg']}") from None
-    if len(parsed.techniques) > MAX_TECHNIQUES:
-        raise ValueError("AI output rejected: at most 5 techniques are allowed")
     techniques, reasons = [], []
-    for technique in parsed.techniques:
+    for technique in parsed.techniques[:MAX_TECHNIQUES]:
         label = technique.name.strip() or "Unnamed technique"
         if not technique.name.strip() or not technique.position.strip():
             reasons.append(f"{label}: missing name or position")
@@ -158,6 +156,8 @@ def validate_result(data, start_ms: int, end_ms: int):
                 "steps": steps,
             }
         )
+    if len(parsed.techniques) > MAX_TECHNIQUES:
+        reasons.append(f"Only the first {MAX_TECHNIQUES} techniques were kept.")
     return techniques, reasons
 
 
@@ -166,6 +166,22 @@ def accept_result(conn, row, data):
     try:
         techniques, reasons = validate_result(data, row["start_ms"], row["end_ms"])
     except ValueError as error:
+        if row["run_id"] is not None:
+            # Sections of whole-video runs get a second attempt, as for other failures.
+            from .runner_api import SECTION_ATTEMPTS
+
+            attempts = row["attempts"] + 1
+            conn.execute(
+                """UPDATE analyses SET status=%s, attempts=%s, error=%s, runner=NULL,
+                   lease_until=NULL WHERE id=%s""",
+                (
+                    "waiting" if attempts < SECTION_ATTEMPTS else "failed",
+                    attempts,
+                    str(error)[:300],
+                    row["id"],
+                ),
+            )
+            return get(conn, row["id"])
         conn.execute(
             """UPDATE analyses SET status='failed', error=%s, runner=NULL,
                lease_until=NULL WHERE id=%s""",
@@ -204,26 +220,19 @@ def time_label(ms):
     return f"{ms // 60000}:{ms // 1000 % 60:02d}"
 
 
-def publish(conn, row):
-    """Create the drafts for a job whose media has settled. Returns False to wait."""
-    techniques = row["result"] or []
+def excerpt_states(conn, techniques):
     ids = [s["excerptId"] for t in techniques for s in t["steps"]]
-    states = {
+    return ids, {
         str(r["id"]): r["status"]
         for r in conn.execute(
             "SELECT id, status FROM excerpts WHERE id = ANY(%s::uuid[])", (ids,)
         )
     }
-    if any(states.get(i) in ("queued", "running") for i in ids):
-        return False
+
+
+def create_drafts(conn, techniques, states, source: Source) -> list:
+    """Insert AI-generated techniques (revision 1) with their settled step media."""
     drafts = []
-    source = Source(
-        id="video",
-        title=PurePosixPath(row["name"]).name,
-        instructor=row["instructor"],
-        notes=f"AI draft from {time_label(row['start_ms'])}–{time_label(row['end_ms'])}"
-        + (f". Focus: {row['focus']}" if row["focus"] else ""),
-    )
     for technique in techniques:
         steps = [
             Step(
@@ -253,6 +262,29 @@ def publish(conn, row):
         )
         append_revision(conn, key, 1, draft)
         drafts.append(key)
+    return drafts
+
+
+def publish(conn, row):
+    """Create the drafts for a job whose media has settled. Returns False to wait.
+
+    Sections of a whole-video run only become `ready`; the run publishes them together.
+    """
+    techniques = row["result"] or []
+    ids, states = excerpt_states(conn, techniques)
+    if any(states.get(i) in ("queued", "running") for i in ids):
+        return False
+    if row["run_id"] is not None:
+        conn.execute("UPDATE analyses SET status='ready' WHERE id=%s", (row["id"],))
+        return True
+    source = Source(
+        id="video",
+        title=PurePosixPath(row["name"]).name,
+        instructor=row["instructor"],
+        notes=f"AI draft from {time_label(row['start_ms'])}–{time_label(row['end_ms'])}"
+        + (f". Focus: {row['focus']}" if row["focus"] else ""),
+    )
+    drafts = create_drafts(conn, techniques, states, source)
     error = row["error"]
     if not techniques and not error:
         error = "No techniques were found in this section."
@@ -262,6 +294,67 @@ def publish(conn, row):
         (drafts, error, row["id"]),
     )
     return True
+
+
+SETTLED = ("ready", "failed", "canceled", "blocked", "done")
+
+
+def publish_run(conn, request, run) -> bool:
+    """Publish a whole-video run once every section has settled: merged, exactly once."""
+    from .sections import merge_techniques
+
+    sections = conn.execute(
+        """SELECT * FROM analyses WHERE run_id=%s AND kind='section'
+           ORDER BY section_index FOR UPDATE""",
+        (run["id"],),
+    ).fetchall()
+    if run["published_at"] or any(s["status"] not in SETTLED for s in sections):
+        return False
+    ready = [s for s in sections if s["status"] == "ready"]
+    techniques = merge_techniques([s["result"] or [] for s in ready])
+    _, states = excerpt_states(conn, techniques)
+    source = Source(
+        id="video",
+        title=PurePosixPath(run["name"]).name,
+        instructor=request["instructor"],
+        notes="AI draft from the whole video"
+        + (f". Focus: {request['focus']}" if request["focus"] else ""),
+    )
+    if request["again"] and not run["retry_of"] and techniques:
+        replace_untouched(
+            conn, run
+        )  # only when there is something to replace them with
+    drafts = create_drafts(conn, techniques, states, source)
+    problems = [
+        f"Section {s['section_index'] + 1} {s['status']}: {s['error'] or 'no details'}"
+        for s in sections
+        if s["status"] != "ready"
+    ]
+    notes = [n for s in ready if s["error"] for n in [s["error"]]]
+    if not techniques and not problems:
+        problems.append("No techniques were found in this video.")
+    # A run with no successful section is "failed", so a later analysis offers it again.
+    status = "done" if ready or not sections else "failed"
+    conn.execute(
+        """UPDATE video_runs SET drafts=%s, published_at=now(), status=%s, error=%s
+           WHERE id=%s""",
+        (drafts, status, "; ".join(problems + notes)[:1000] or None, run["id"]),
+    )
+    return True
+
+
+def replace_untouched(conn, run):
+    """Analyze again: delete earlier automatic drafts of this video the owner never touched.
+
+    Untouched: still revision 1, AI-generated and not marked tested. Anything edited,
+    verified or tested stays. Drafts from manual sections are never listed in runs.
+    """
+    conn.execute(
+        """DELETE FROM techniques WHERE revision = 1 AND status = 'ai-generated' AND NOT tested
+           AND id IN (SELECT unnest(drafts) FROM video_runs
+                      WHERE name = %s AND id <> %s AND published_at IS NOT NULL)""",
+        (run["name"], run["id"]),
+    )
 
 
 @router.post("", status_code=202, dependencies=[Depends(same_origin)])
@@ -293,7 +386,7 @@ def create(data: Request_, request: Request, conn: Database):
 @router.get("")
 def listing(conn: Database):
     return conn.execute(
-        f"SELECT {FIELDS} FROM analyses ORDER BY created_at DESC LIMIT 200"
+        f"SELECT {FIELDS} FROM analyses WHERE run_id IS NULL ORDER BY created_at DESC LIMIT 200"
     ).fetchall()
 
 

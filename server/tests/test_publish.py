@@ -67,8 +67,9 @@ def test_validation_reasons():
     assert len(reasons) == 6 and reasons[-1] == "Ghost: no valid steps"
     with pytest.raises(ValueError, match="AI output rejected"):
         validate_result({"techniques": "x"}, 0, 12000)
-    with pytest.raises(ValueError, match="at most 5"):
-        validate_result({"techniques": [RESULT["techniques"][1]] * 6}, 0, 12000)
+    many = [dict(RESULT["techniques"][0], name=f"Pass {i}") for i in range(9)]
+    kept, notes = validate_result({"techniques": many}, 0, 12000)
+    assert len(kept) == 8 and notes[-1] == "Only the first 8 techniques were kept."
 
 
 @pytest.fixture
