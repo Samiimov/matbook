@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .db import Database
+from .events import base, log, plural
 from .media import original
 from .privacy import effective_mode, stricter
 
@@ -60,11 +61,19 @@ def current_mode(conn, row, request):
 
 
 def block(conn, key, reason):
-    conn.execute(
+    row = conn.execute(
         """UPDATE analyses SET status='blocked', runner=NULL, lease_until=NULL, error=%s
-           WHERE id=%s""",
+           WHERE id=%s RETURNING run_id, name""",
         (reason, key),
-    )
+    ).fetchone()
+    if row and row["run_id"] is not None:
+        log(
+            conn,
+            "blocked",
+            f"{base(row['name'])}: {reason}",
+            run_id=row["run_id"],
+            analysis_id=key,
+        )
 
 
 def folder(request, key):
@@ -126,7 +135,7 @@ def claim(data: Claim, request: Request, conn: Database):
             continue
         lease = str(uuid4())
         conn.execute(
-            f"""UPDATE analyses SET status='transcribing', runner=%s,
+            f"""UPDATE analyses SET status='transcribing', runner=%s, claimed_at = now(),
                 lease_until = now() + {LEASE} WHERE id=%s""",
             (lease, row["id"]),
         )
@@ -137,6 +146,30 @@ def claim(data: Claim, request: Request, conn: Database):
                 key=lambda n: int(n[6:-4]),
             )
             stills = [{"name": n, "ms": int(n[6:-4])} for n in names]
+        if row["run_id"] is not None:
+            if row["kind"] == "transcribe":
+                log(
+                    conn,
+                    "transcribing",
+                    f"Transcribing {base(row['name'])} with Whisper",
+                    run_id=row["run_id"],
+                    analysis_id=row["id"],
+                )
+            else:
+                words = sum(len(s["text"].split()) for s in row["transcript"] or [])
+                sent = (
+                    f"transcript ({plural(words, 'word')}) + {plural(len(stills), 'still')}"
+                    if stills
+                    else f"transcript only ({plural(words, 'word')})"
+                )
+                log(
+                    conn,
+                    "sent",
+                    f"Section {row['section_index'] + 1} sent to Codex: {sent}",
+                    run_id=row["run_id"],
+                    analysis_id=row["id"],
+                    data={"words": words, "stills": len(stills)},
+                )
         tags = set()
         for tag_row in conn.execute(
             """SELECT DISTINCT jsonb_array_elements_text(r.draft->'tags') AS tag
@@ -245,26 +278,57 @@ def failure(key: UUID, data: Failure, conn: Database, lease: Lease = NO_LEASE):
     if row["kind"] == "section" and row["run_id"] is not None:
         # Sections of whole-video runs wait out the Codex limit and get a second try.
         if data.reason.startswith("Codex usage limit"):
-            conn.execute(
+            until = conn.execute(
                 f"""INSERT INTO settings VALUES ('codex_paused_until', (now() + {CODEX_PAUSE})::text)
-                    ON CONFLICT (key) DO UPDATE SET value = excluded.value"""
-            )
+                    ON CONFLICT (key) DO UPDATE SET value = excluded.value
+                    RETURNING value"""
+            ).fetchone()["value"]
             status, attempts = "waiting", row["attempts"]
+            log(
+                conn,
+                "limit",
+                f"Codex limit reached: waiting until {until}",
+                run_id=row["run_id"],
+                analysis_id=key,
+                data={"until": until},
+            )
         else:
             attempts = row["attempts"] + 1
             status = "waiting" if attempts < SECTION_ATTEMPTS else "failed"
+            log_failure(conn, row, data.reason, status)
         conn.execute(
             """UPDATE analyses SET status=%s, attempts=%s, error=%s, runner=NULL,
-               lease_until=NULL WHERE id=%s""",
-            (status, attempts, data.reason, key),
+               lease_until=NULL, finished_at=CASE WHEN %s='failed' THEN now() END WHERE id=%s""",
+            (status, attempts, data.reason, status, key),
         )
         return {"ok": True}
+    if row["run_id"] is not None:
+        log(
+            conn,
+            "failed",
+            f"{base(row['name'])}: {data.reason}",
+            run_id=row["run_id"],
+            analysis_id=key,
+        )
     conn.execute(
         """UPDATE analyses SET status='failed', error=%s, runner=NULL, lease_until=NULL
            WHERE id=%s""",
         (data.reason, key),
     )
     return {"ok": True}
+
+
+def log_failure(conn, row, reason: str, status: str):
+    """A section failure: retried once, then given up."""
+    retry = status == "waiting"
+    log(
+        conn,
+        "retrying" if retry else "failed",
+        f"Section {row['section_index'] + 1} failed: {reason.rstrip('.')}. "
+        + ("Trying once more." if retry else "Giving up on this section."),
+        run_id=row["run_id"],
+        analysis_id=row["id"],
+    )
 
 
 @router.post("/jobs/{key}/result")

@@ -252,14 +252,25 @@ def prepare(conn, row, root, output):
     final = output / "analysis" / str(key)
     work = output / "analysis" / f".{key}.tmp"
 
+    from .events import base, log, plural, span
+
     def finish(status, error=None):
-        return (
+        changed = (
             conn.execute(
                 "UPDATE analyses SET status=%s,error=%s WHERE id=%s AND status='preparing'",
                 (status, error, key),
             ).rowcount
             == 1
         )
+        if changed and error and row["run_id"]:
+            log(
+                conn,
+                status,
+                f"{base(row['name'])}: {error}",
+                run_id=row["run_id"],
+                analysis_id=key,
+            )
+        return changed
 
     shutil.rmtree(work, ignore_errors=True)
     try:
@@ -309,6 +320,23 @@ def prepare(conn, row, root, output):
         work.rename(final)
         if not finish("waiting"):
             shutil.rmtree(final, ignore_errors=True)
+        elif row["run_id"] and whole:
+            log(
+                conn,
+                "audio",
+                f"Audio extracted from {base(row['name'])} ({span(length_ms)})",
+                run_id=row["run_id"],
+                analysis_id=key,
+            )
+        elif row["run_id"]:
+            stills = len(list(final.glob("still-*.jpg")))
+            log(
+                conn,
+                "stills",
+                f"Section {row['section_index'] + 1}: {plural(stills, 'still')} ready",
+                run_id=row["run_id"],
+                analysis_id=key,
+            )
     except (OSError, ValueError, subprocess.SubprocessError):
         what = "video" if row["kind"] == "transcribe" else "section"
         finish("failed", f"Cannot prepare the {what}. Check the file and disk space.")

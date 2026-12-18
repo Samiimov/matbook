@@ -37,7 +37,107 @@ type Job = {
   focus: string
   status: 'active' | 'paused' | 'done' | 'canceled'
   codexPausedUntil: string | null
+  live: string | null
+  liveSince: string | null
+  etaMs: number | null
   runs: Run[]
+}
+type Event = {
+  id: number
+  at: string
+  kind: string
+  message: string
+  data: { until?: string } | null
+  video: string | null
+}
+
+const hhmm = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+
+function elapsed(iso: string) {
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+function left(ms: number) {
+  const minutes = Math.max(1, Math.round(ms / 60000))
+  return minutes < 60
+    ? `~${minutes} min left`
+    : `~${Math.floor(minutes / 60)} h ${minutes % 60} min left`
+}
+
+const problemKinds = ['failed', 'blocked', 'limit', 'retrying']
+
+/** The request's activity, newest first; refreshed while open and active. */
+function Activity({ id, active }: { id: string; active: boolean }) {
+  const [open, setOpen] = useState(active)
+  const [events, setEvents] = useState<Event[]>([])
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    const after = events[0]?.id
+    request<Event[]>(
+      `/api/requests/${id}/events` + (after ? `?after=${after}` : ''),
+    )
+      .then(
+        (newer) =>
+          live && newer.length && setEvents((old) => [...newer, ...old]),
+      )
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, tick, id])
+  useEffect(() => {
+    if (!open || !active) return
+    const timer = setInterval(() => setTick((t) => t + 1), 2000)
+    return () => clearInterval(timer)
+  }, [open, active])
+  return (
+    <details
+      open={open}
+      onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
+      data-testid="activity"
+    >
+      <summary>Activity</summary>
+      {open && events.length === 0 && <p>No activity yet.</p>}
+      <ol className="activity">
+        {events.map((e, i) => {
+          // Name the video whenever it changes, so folder timelines stay readable.
+          const video =
+            e.video && e.video !== events[i - 1]?.video
+              ? e.video.split('/').pop()
+              : null
+          const [main, ...details] = e.message
+            .replace(/waiting until \S+$/, () =>
+              e.data?.until ? `waiting until ${hhmm(e.data.until)}` : 'waiting',
+            )
+            .split(' · ')
+          return (
+            <li
+              key={e.id}
+              className={problemKinds.includes(e.kind) ? 'problem' : ''}
+            >
+              <time dateTime={e.at}>{hhmm(e.at)}</time>
+              <span>
+                {video && <b className="video">{video}</b>}
+                {main}
+                {details.map((d) => (
+                  <small key={d}>{d}</small>
+                ))}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </details>
+  )
 }
 const runLabels: Record<string, string> = {
   queued: 'Queued',
@@ -98,7 +198,15 @@ function RequestCard({ job, act }: { job: Job; act: (path: string) => void }) {
           )
         </p>
       )}
+      {job.live && (
+        <p className="live" data-testid="live">
+          {job.live}
+          {job.liveSince && ` (${elapsed(job.liveSince)})`}
+          {job.etaMs !== null && <small> · {left(job.etaMs)}</small>}
+        </p>
+      )}
       {job.focus && <p>Focus: {job.focus}</p>}
+      <Activity id={job.id} active={job.status === 'active'} />
       <details>
         <summary>Videos</summary>
         {job.runs.map((r) => (

@@ -98,3 +98,17 @@ CREATE TABLE IF NOT EXISTS settings (
 -- One active run per video across all requests (two simultaneous requests cannot both queue it).
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_run ON video_runs(video_id)
     WHERE status IN ('queued','transcribing','transcribed','analyzing');
+-- Plain-language activity per request; `data` keeps structured details.
+CREATE TABLE IF NOT EXISTS events (
+    id bigserial PRIMARY KEY,
+    request_id uuid REFERENCES requests ON DELETE CASCADE,
+    run_id uuid,
+    analysis_id uuid,
+    at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    kind text NOT NULL,
+    message text NOT NULL,
+    data jsonb
+);
+CREATE INDEX IF NOT EXISTS events_by_request ON events(request_id, id);
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS finished_at timestamptz;
