@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from .db import Database
 from .editing import same_origin
+from .events import base, log, plural, span
 from .media import catalog, original
 from .privacy import effective_mode, known_paths
 from .sections import split_sections
@@ -173,7 +174,119 @@ def summary(conn, key):
         "createdAt": request["created_at"],
         "codexPausedUntil": pause["value"] if pause else None,
         "runs": [{**r, "drafts": [str(d) for d in r["drafts"]]} for r in runs],
+        **live_and_eta(conn, request, pause),
     }
+
+
+DEFAULT_SECTION_MS = 180_000  # until a section of this request has finished
+DEFAULT_WHISPER_RATE = 0.5  # transcription time per video time, until measured
+
+
+def live_and_eta(conn, request, pause):
+    """What is happening now, and roughly how long the rest will take."""
+    from datetime import UTC, datetime
+
+    nothing = {"live": None, "liveSince": None, "etaMs": None}
+    if request["status"] == "paused":
+        return {**nothing, "live": "Paused"}
+    if request["status"] != "active":
+        return nothing
+    now = datetime.now(UTC)
+    runs = conn.execute(
+        "SELECT * FROM video_runs WHERE request_id=%s AND status <> ALL(%s) ORDER BY position",
+        (request["id"], list(FINISHED)),
+    ).fetchall()
+    if not runs:
+        return {**nothing, "live": "Finishing"}
+    measured = conn.execute(
+        """SELECT avg(extract(epoch FROM a.finished_at - a.claimed_at) * 1000)
+                    FILTER (WHERE a.kind = 'section') AS section_ms,
+                  avg(extract(epoch FROM a.finished_at - a.claimed_at) * 1000 / a.end_ms)
+                    FILTER (WHERE a.kind = 'transcribe' AND a.end_ms > 0) AS whisper_rate
+           FROM analyses a JOIN video_runs r ON r.id = a.run_id
+           WHERE r.request_id = %s AND a.finished_at IS NOT NULL AND a.claimed_at IS NOT NULL""",
+        (request["id"],),
+    ).fetchone()
+    section_ms = float(measured["section_ms"] or DEFAULT_SECTION_MS)
+    rate = float(measured["whisper_rate"] or DEFAULT_WHISPER_RATE)
+    paused_codex = bool(pause and datetime.fromisoformat(pause["value"]) > now)
+    live = since = None
+    eta = 0.0
+    for index, run in enumerate(runs):
+        name = base(run["name"])
+        current = index == 0
+        jobs = conn.execute(
+            "SELECT * FROM analyses WHERE run_id=%s ORDER BY kind, section_index NULLS FIRST, created_at",
+            (run["id"],),
+        ).fetchall()
+        transcribe = next(
+            (j for j in reversed(jobs) if j["kind"] == "transcribe"), None
+        )
+        sections = [j for j in jobs if j["kind"] == "section"]
+        meta = conn.execute(
+            "SELECT duration_ms FROM video_meta WHERE video_id=%s", (run["video_id"],)
+        ).fetchone()
+        length = (
+            (transcribe and transcribe["end_ms"]) or (meta and meta["duration_ms"]) or 0
+        )
+        if run["status"] in ("queued", "transcribing"):
+            progress = transcribe and transcribe["progress"]
+            if (
+                transcribe
+                and transcribe["status"] == "transcribing"
+                and progress
+                and transcribe["claimed_at"]
+            ):
+                elapsed = (now - transcribe["claimed_at"]).total_seconds() * 1000
+                eta += elapsed * (100 - progress) / progress
+            else:
+                eta += length * rate
+            eta += estimate_sections(length) * section_ms
+            if current:
+                if not transcribe:
+                    live = f"Starting {name}"
+                elif transcribe["status"] == "preparing":
+                    live = f"Extracting audio from {name}"
+                elif transcribe["status"] == "waiting":
+                    live = f"Waiting for the runner to transcribe {name}"
+                else:
+                    live, since = (
+                        f"Transcribing {name} … {progress or 0}%",
+                        transcribe["claimed_at"],
+                    )
+        elif run["status"] == "transcribed":
+            eta += estimate_sections(length) * section_ms
+            if current:
+                live = f"Splitting {name} into sections"
+        else:  # analyzing
+            open_sections = [
+                j
+                for j in sections
+                if j["status"]
+                not in ("ready", "done", "failed", "canceled", "blocked", "retried")
+            ]
+            eta += len(open_sections) * section_ms
+            if current:
+                working = next(
+                    (
+                        j
+                        for j in open_sections
+                        if j["status"] in ("transcribing", "analyzing")
+                    ),
+                    None,
+                )
+                if working:
+                    live = f"Section {working['section_index'] + 1}: Codex is working"
+                    since = working["claimed_at"]
+                elif paused_codex and open_sections:
+                    live = "Waiting for the Codex limit to reset"
+                elif any(j["status"] == "preparing" for j in open_sections):
+                    live = f"Preparing stills for {name}"
+                elif open_sections:
+                    live = "Waiting for the runner"
+                else:
+                    live = f"Publishing {name}"
+    return {"live": live, "liveSince": since, "etaMs": max(0, round(eta))}
 
 
 @router.post("", status_code=201, dependencies=[Depends(same_origin)])
@@ -200,6 +313,17 @@ def create(data: NewRequest, request: Request, conn: Database):
                 video["skip"],
             ),
         )
+    included = sum(1 for v in videos if not v["skip"])
+    skipped = len(videos) - included
+    log(
+        conn,
+        "started",
+        f"Started: {plural(included, 'video')}"
+        + (f" ({skipped} skipped)" if skipped else "")
+        + (f' · focus "{data.focus.strip()}"' if data.focus.strip() else ""),
+        request_id=key,
+        data={"videos": included, "skipped": skipped},
+    )
     return summary(conn, key)
 
 
@@ -232,19 +356,38 @@ def cancel_jobs(conn, key):
     )
 
 
+@router.get("/{key}/events")
+def activity(key: UUID, conn: Database, after: int | None = None):
+    """The request's activity, newest first (at most 200 events)."""
+    return conn.execute(
+        """SELECT e.id, e.at, e.kind, e.message, e.data, r.name AS video
+           FROM events e LEFT JOIN video_runs r ON r.id = e.run_id
+           WHERE e.request_id=%s AND (%s::bigint IS NULL OR e.id > %s)
+           ORDER BY e.id DESC LIMIT 200""",
+        (key, after, after),
+    ).fetchall()
+
+
 @router.post("/{key}/pause", dependencies=[Depends(same_origin)])
 def pause(key: UUID, conn: Database):
-    conn.execute(
+    if conn.execute(
         "UPDATE requests SET status='paused' WHERE id=%s AND status='active'", (key,)
-    )
+    ).rowcount:
+        log(
+            conn,
+            "paused",
+            "Paused. The current step finishes; nothing new starts.",
+            request_id=key,
+        )
     return summary(conn, key)
 
 
 @router.post("/{key}/resume", dependencies=[Depends(same_origin)])
 def resume(key: UUID, conn: Database):
-    conn.execute(
+    if conn.execute(
         "UPDATE requests SET status='active' WHERE id=%s AND status='paused'", (key,)
-    )
+    ).rowcount:
+        log(conn, "resumed", "Resumed.", request_id=key)
     return summary(conn, key)
 
 
@@ -259,6 +402,12 @@ def cancel(key: UUID, conn: Database):
             (key, list(FINISHED)),
         )
         cancel_jobs(conn, key)
+        log(
+            conn,
+            "canceled",
+            "Canceled. Drafts from finished videos are kept.",
+            request_id=key,
+        )
     return summary(conn, key)
 
 
@@ -340,14 +489,17 @@ def set_run(conn, run, status, error=None):
     )
 
 
+MOVED = "The video was moved or changed after you chose Analyze."
+
+
+def block_run(conn, run):
+    set_run(conn, run, "blocked", MOVED)
+    log(conn, "blocked", f"{base(run['name'])} skipped: {MOVED}", run_id=run["id"])
+
+
 def start_transcription(conn, request, run, root) -> bool:
     if original(root, run["name"], run["video_id"]) is None:
-        set_run(
-            conn,
-            run,
-            "blocked",
-            "The video was moved or changed after you chose Analyze.",
-        )
+        block_run(conn, run)
         return True
     if conn.execute(
         "SELECT 1 FROM transcripts WHERE video_id=%s", (run["video_id"],)
@@ -391,12 +543,7 @@ def check_transcription(conn, run, output) -> bool:
 
 def create_sections(conn, request, run, root) -> bool:
     if original(root, run["name"], run["video_id"]) is None:
-        set_run(
-            conn,
-            run,
-            "blocked",
-            "The video was moved or changed after you chose Analyze.",
-        )
+        block_run(conn, run)
         return True
     transcript = conn.execute(
         "SELECT segments, duration_ms FROM transcripts WHERE video_id=%s",
@@ -404,7 +551,14 @@ def create_sections(conn, request, run, root) -> bool:
     ).fetchone()
     segments = transcript["segments"]
     sections = split_sections(segments, transcript["duration_ms"])
+    speech = sum(max(0, s["endMs"] - s["startMs"]) for s in segments)
     if not sections:
+        log(
+            conn,
+            "nospeech",
+            f"{base(run['name'])}: no speech found, so no drafts.",
+            run_id=run["id"],
+        )
         set_run(conn, run, "done", "No speech found.")
         conn.execute(
             "UPDATE video_runs SET published_at=now() WHERE id=%s", (run["id"],)
@@ -429,6 +583,14 @@ def create_sections(conn, request, run, root) -> bool:
                 Jsonb(part),
             ),
         )
+    log(
+        conn,
+        "transcript",
+        f"Transcript ready: {plural(len(segments), 'segment')}, {span(speech)} of speech"
+        f" → {plural(len(sections), 'section')}",
+        run_id=run["id"],
+        data={"segments": len(segments), "speechMs": speech, "sections": sections},
+    )
     set_run(conn, run, "analyzing")
     return True
 
@@ -461,6 +623,18 @@ def advance(conn, root: Path, output: Path) -> bool:
     ).fetchall()
     if not pending:
         conn.execute("UPDATE requests SET status='done' WHERE id=%s", (request["id"],))
+        totals = conn.execute(
+            """SELECT coalesce(sum(cardinality(drafts)), 0) AS drafts,
+                      count(*) FILTER (WHERE status <> 'skipped' AND retry_of IS NULL) AS videos
+               FROM video_runs WHERE request_id=%s""",
+            (request["id"],),
+        ).fetchone()
+        log(
+            conn,
+            "finished",
+            f"Finished: {plural(totals['drafts'], 'draft')} from {plural(totals['videos'], 'video')}",
+            request_id=request["id"],
+        )
         return True
     current, ahead = pending[0], pending[1] if len(pending) > 1 else None
     if step(conn, request, current, root, output, current=True):
@@ -487,7 +661,8 @@ def store_transcript(conn, job, segments: list[dict]):
         ),
     )
     conn.execute(
-        "UPDATE analyses SET status='done', runner=NULL, lease_until=NULL, progress=100 WHERE id=%s",
+        """UPDATE analyses SET status='done', runner=NULL, lease_until=NULL, progress=100,
+           finished_at=now() WHERE id=%s""",
         (job["id"],),
     )
     conn.execute(

@@ -515,3 +515,154 @@ def test_video_status(empty, database, series, run_in_db):
     section(0, "ready", [knee(1000, 5000)])
     drain(database, root, output)
     assert status("Series/Vol 1.mp4") == "analyzed"
+
+
+def events(client, key, after=None):
+    params = {"after": after} if after is not None else {}
+    return client.get(f"/api/requests/{key}/events", params=params).json()
+
+
+def test_activity_for_one_video(empty, database, series):
+    root, output = series
+    key = empty.post(
+        "/api/requests", json={"path": "Series/Vol 1.mp4", "focus": "Passing"}
+    ).json()["id"]
+    drain(database, root, output)
+    job = claim(empty)
+    empty.post(
+        f"/api/runner/jobs/{job['id']}/transcript",
+        json={"segments": SEGMENTS},
+        headers=held(job),
+    )
+    drain(database, root, output)
+    section = claim(empty)
+    result = {
+        "techniques": [
+            {
+                "name": "Knee Cut Pass",
+                "position": "Half Guard",
+                "role": "top",
+                "tags": ["kneecut"],
+                "steps": [
+                    {
+                        "cue": "Slide",
+                        "detail": "",
+                        "startSec": 1,
+                        "endSec": 4,
+                        "stillSec": 2,
+                        "uncertain": [],
+                    },
+                    {
+                        "cue": "Late",
+                        "detail": "",
+                        "startSec": 8,
+                        "endSec": 30,
+                        "stillSec": 9,
+                        "uncertain": [],
+                    },
+                ],
+            }
+        ]
+    }
+    empty.post(
+        f"/api/runner/jobs/{section['id']}/result", json=result, headers=held(section)
+    )
+    drain(database, root, output)
+    log = list(reversed(events(empty, key)))
+    assert [e["kind"] for e in log] == [
+        "started",
+        "audio",
+        "transcribing",
+        "transcript",
+        "stills",
+        "sent",
+        "section-done",
+        "published",
+        "finished",
+    ]
+    text = {e["kind"]: e["message"] for e in log}
+    assert text["started"] == 'Started: 1 video · focus "Passing"'
+    assert text["audio"] == "Audio extracted from Vol 1.mp4 (12 s)"
+    assert (
+        text["transcript"] == "Transcript ready: 2 segments, 9 s of speech → 1 section"
+    )
+    assert text["sent"] == "Section 1 sent to Codex: transcript (7 words) + 1 still"
+    assert text["section-done"].startswith(
+        "Section 1 done: 1 technique: Knee Cut Pass (1 step)"
+    )
+    assert "outside the analyzed section" in text["section-done"]
+    assert text["published"] == "Vol 1.mp4 done: 1 draft published"
+    assert log[0]["video"] is None and log[1]["video"] == "Series/Vol 1.mp4"
+    newest = log[-1]["id"]
+    assert events(empty, key, after=newest) == []
+    assert [e["kind"] for e in events(empty, key, after=log[-3]["id"])] == [
+        "finished",
+        "published",
+    ]
+
+
+def test_activity_problems(empty, database, series):
+    root, output = series
+    key = empty.post("/api/requests", json={"path": "Series/Vol 1.mp4"}).json()["id"]
+    drain(database, root, output)
+    job = claim(empty)
+    empty.post(
+        f"/api/runner/jobs/{job['id']}/transcript",
+        json={"segments": SEGMENTS},
+        headers=held(job),
+    )
+    drain(database, root, output)
+    section = claim(empty)
+    limit = {"reason": "Codex usage limit reached — retry later"}
+    empty.post(
+        f"/api/runner/jobs/{section['id']}/failure", json=limit, headers=held(section)
+    )
+    with psycopg.connect(database) as conn:
+        conn.execute("UPDATE settings SET value=(now() - interval '1 minute')::text")
+    for _ in range(2):
+        section = claim(empty)
+        empty.post(
+            f"/api/runner/jobs/{section['id']}/failure",
+            json={"reason": "Codex timed out"},
+            headers=held(section),
+        )
+    empty.post(f"/api/requests/{key}/pause")
+    empty.post(f"/api/requests/{key}/cancel")
+    log = {e["kind"]: e["message"] for e in events(empty, key)}
+    assert log["limit"].startswith("Codex limit reached: waiting until")
+    assert log["retrying"] == "Section 1 failed: Codex timed out. Trying once more."
+    assert (
+        log["failed"] == "Section 1 failed: Codex timed out. Giving up on this section."
+    )
+    assert "paused" in log and "canceled" in log
+
+
+def test_live_line_and_estimate(empty, database, series):
+    root, output = series
+    key = empty.post("/api/requests", json={"path": "Series/Vol 1.mp4"}).json()["id"]
+    drain(database, root, output)
+    job = claim(empty)
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "UPDATE analyses SET progress=25, claimed_at=now() - interval '60 seconds' WHERE id=%s",
+            (job["id"],),
+        )
+    (request,) = empty.get("/api/requests").json()
+    assert request["live"] == "Transcribing Vol 1.mp4 … 25%"
+    # 180 s more transcription + one section at the default 3 minutes.
+    assert 350_000 <= request["etaMs"] <= 370_000
+    empty.post(
+        f"/api/runner/jobs/{job['id']}/transcript",
+        json={"segments": SEGMENTS},
+        headers=held(job),
+    )
+    drain(database, root, output)
+    claim(empty)
+    (request,) = empty.get("/api/requests").json()
+    assert request["live"] == "Section 1: Codex is working" and request["liveSince"]
+    empty.post(f"/api/requests/{key}/pause")
+    (request,) = empty.get("/api/requests").json()
+    assert request["live"] == "Paused"
+    empty.post(f"/api/requests/{key}/cancel")
+    (request,) = empty.get("/api/requests").json()
+    assert request["live"] is None and request["etaMs"] is None

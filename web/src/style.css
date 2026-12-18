@@ -419,3 +419,37 @@ code {
   font-weight: 600;
   color: #172f30;
 }
+.live {
+  font-weight: 600;
+  color: #286858;
+}
+.activity {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.activity li {
+  display: grid;
+  grid-template-columns: 3.2em 1fr;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid #eef1ec;
+  font-size: 14px;
+}
+.activity time {
+  color: #526a66;
+  font-variant-numeric: tabular-nums;
+}
+.activity small {
+  display: block;
+  color: #526a66;
+}
+.activity .problem span {
+  color: #a73513;
+}
+.activity .video {
+  display: block;
+  margin-bottom: 2px;
+}

@@ -24,6 +24,13 @@ test('analyze a whole folder, then again', async ({ page, request }) => {
   const job = page.getByTestId('request').first()
   await expect(job).toContainText('Done', { timeout: 90000 })
   await expect(job).toContainText('1 draft')
+  const activity = job.getByTestId('activity')
+  await expect(activity).toContainText('Transcript ready')
+  await expect(activity).toContainText(
+    'Section 1 done: 1 technique: Knee Cut Pass',
+  )
+  await expect(activity).toContainText('1 draft published')
+  await expect(activity).toContainText('Started: 1 video')
   await job.getByText('Videos').click()
   await job.getByRole('link', { name: 'Knee Cut Pass' }).click()
   await expect(page.getByTestId('status')).toHaveText('AI-generated')

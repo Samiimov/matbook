@@ -66,7 +66,7 @@ Restore only into a new installation, before its first `./matbook up`. The dump 
 1. Each video is transcribed once, locally, with Whisper. Audio never leaves your computer, and the transcript is reused if you analyze the video again.
 2. Matbook splits the transcript into sections of about 12 minutes at natural pauses, overlapping by 1 minute, and asks Codex to draft the techniques in each section. By default, the transcript and up to 24 stills per section are sent to OpenAI.
 3. When all sections of a video are done, its drafts appear: AI-generated, with a still and loop per step, and **Check in video:** questions where Codex was unsure. The same technique found in two overlapping sections becomes one draft.
-4. **Analyses** shows progress per folder or video, for example *"Video 3 of 9 · Vol 3: Section 4 of 7"*, with **Pause**, **Resume**, **Cancel** and **Retry failed sections**. Videos run one at a time, and the next one is transcribed ahead.
+4. **Analyses** shows each folder or video analysis with a live line of what's happening now, such as *"Transcribing Vol 3.mp4 … 40%"* or *"Section 2: Codex is working (1:35)"*, and an estimated time left. **Activity** is a timeline in plain language: audio extracted, transcript ready, what was sent to Codex, what it found and what was dropped and why, retries, Codex-limit pauses and drafts published. Buttons let you **Pause**, **Resume**, **Cancel** and **Retry failed sections**. Videos run one at a time, and the next one is transcribed ahead.
 
 **Analyze again** includes videos analyzed before and replaces their earlier drafts that you haven't edited, verified or marked tested. Anything you've touched is kept. **Analyze part…** on a video still lets you choose one section by hand.
 

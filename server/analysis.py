@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from .db import Database, append_revision
 from .editing import same_origin
+from .events import base, log, plural
 from .media import catalog
 from .models import Citation, Draft, Source, Step, normalize_tag
 from .privacy import Mode, effective_mode, stricter
@@ -168,18 +169,16 @@ def accept_result(conn, row, data):
     except ValueError as error:
         if row["run_id"] is not None:
             # Sections of whole-video runs get a second attempt, as for other failures.
-            from .runner_api import SECTION_ATTEMPTS
+            from .runner_api import SECTION_ATTEMPTS, log_failure
 
             attempts = row["attempts"] + 1
+            status = "waiting" if attempts < SECTION_ATTEMPTS else "failed"
+            log_failure(conn, row, str(error)[:300], status)
             conn.execute(
                 """UPDATE analyses SET status=%s, attempts=%s, error=%s, runner=NULL,
-                   lease_until=NULL WHERE id=%s""",
-                (
-                    "waiting" if attempts < SECTION_ATTEMPTS else "failed",
-                    attempts,
-                    str(error)[:300],
-                    row["id"],
-                ),
+                   lease_until=NULL, finished_at=CASE WHEN %s='failed' THEN now() END
+                   WHERE id=%s""",
+                (status, attempts, str(error)[:300], status, row["id"]),
             )
             return get(conn, row["id"])
         conn.execute(
@@ -208,9 +207,27 @@ def accept_result(conn, row, data):
                 ).fetchone()["id"]
             )
     error = "; ".join(reasons)[:300] or None
+    if row["run_id"] is not None:
+        found = ", ".join(
+            f"{t['name']} ({plural(len(t['steps']), 'step')})" for t in techniques
+        )
+        log(
+            conn,
+            "section-done",
+            f"Section {row['section_index'] + 1} done: "
+            + (
+                f"{plural(len(techniques), 'technique')}: {found}"
+                if techniques
+                else "no techniques found"
+            )
+            + (f" · dropped: {'; '.join(reasons)}" if reasons else ""),
+            run_id=row["run_id"],
+            analysis_id=row["id"],
+            data={"techniques": [t["name"] for t in techniques], "dropped": reasons},
+        )
     conn.execute(
         """UPDATE analyses SET result=%s, error=%s, status='creating-media', runner=NULL,
-           lease_until=NULL WHERE id=%s""",
+           lease_until=NULL, finished_at=now() WHERE id=%s""",
         (Jsonb(techniques), error, row["id"]),
     )
     return get(conn, row["id"])
@@ -320,10 +337,10 @@ def publish_run(conn, request, run) -> bool:
         notes="AI draft from the whole video"
         + (f". Focus: {request['focus']}" if request["focus"] else ""),
     )
+    replaced = 0
     if request["again"] and not run["retry_of"] and techniques:
-        replace_untouched(
-            conn, run
-        )  # only when there is something to replace them with
+        # Only when there is something to replace them with.
+        replaced = replace_untouched(conn, run)
     drafts = create_drafts(conn, techniques, states, source)
     problems = [
         f"Section {s['section_index'] + 1} {s['status']}: {s['error'] or 'no details'}"
@@ -335,6 +352,29 @@ def publish_run(conn, request, run) -> bool:
         problems.append("No techniques were found in this video.")
     # A run with no successful section is "failed", so a later analysis offers it again.
     status = "done" if ready or not sections else "failed"
+    found = sum(len(s["result"] or []) for s in ready)
+    failed = sum(1 for s in sections if s["status"] != "ready")
+    merged = found - len(techniques)
+    log(
+        conn,
+        "published",
+        f"{base(run['name'])} done: {plural(len(drafts), 'draft')} published"
+        + (f" · {merged} merged across sections" if merged > 0 else "")
+        + (
+            f" · {plural(replaced, 'untouched earlier draft')} replaced"
+            if replaced
+            else ""
+        )
+        + (f" · {plural(failed, 'section')} failed" if failed else "")
+        if status == "done"
+        else f"{base(run['name'])} failed: no section succeeded",
+        run_id=run["id"],
+        data={
+            "drafts": [str(d) for d in drafts],
+            "merged": merged,
+            "replaced": replaced,
+        },
+    )
     conn.execute(
         """UPDATE video_runs SET drafts=%s, published_at=now(), status=%s, error=%s
            WHERE id=%s""",
@@ -349,12 +389,12 @@ def replace_untouched(conn, run):
     Untouched: still revision 1, AI-generated and not marked tested. Anything edited,
     verified or tested stays. Drafts from manual sections are never listed in runs.
     """
-    conn.execute(
+    return conn.execute(
         """DELETE FROM techniques WHERE revision = 1 AND status = 'ai-generated' AND NOT tested
            AND id IN (SELECT unnest(drafts) FROM video_runs
                       WHERE name = %s AND id <> %s AND published_at IS NOT NULL)""",
         (run["name"], run["id"]),
-    )
+    ).rowcount
 
 
 @router.post("", status_code=202, dependencies=[Depends(same_origin)])
