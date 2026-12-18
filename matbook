@@ -6,7 +6,8 @@
 #   ./matbook down          remove containers, keeping all data volumes
 #   ./matbook logs [-f]     show logs; ps; config (password hidden)
 #   ./matbook backup        database dump + stills/loops archive into backups/
-#   ./matbook codex-login   sign in to Codex from inside the runner (device code)
+#   ./matbook codex-login   sign the runner in to Codex (device code; once)
+#   ./matbook codex-status  is the runner signed in to Codex?
 #   ./matbook compose ...   any other docker compose command
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -45,8 +46,9 @@ public=$(setting MATBOOK_PUBLIC_URL)
 [[ -z $public || $public =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]] \
   || die "MATBOOK_PUBLIC_URL must look like https://host.tailnet.ts.net (got: $public)"
 export MATBOOK_UID=${MATBOOK_UID:-$(id -u)} MATBOOK_GID=${MATBOOK_GID:-$(id -g)}
+# The runner's own Codex folder: a Docker volume by default, or a folder you name.
 codex_dir=${MATBOOK_CODEX_DIR:-$(setting MATBOOK_CODEX_DIR)}
-export MATBOOK_CODEX_DIR=${codex_dir:-$HOME/.codex}
+export MATBOOK_CODEX_DIR=$codex_dir
 
 source_kind=$(setting MATBOOK_VIDEO_SOURCE)
 case "$source_kind" in
@@ -85,7 +87,12 @@ esac
 compose() { docker compose --env-file "$ENV_FILE" -p "$PROJECT" "${files[@]}" "$@"; }
 
 need_codex_dir() {
-  [ -d "$MATBOOK_CODEX_DIR" ] || die "Codex sign-in folder $MATBOOK_CODEX_DIR not found. Run 'codex login' on this machine, or './matbook codex-login'."
+  [ -z "$MATBOOK_CODEX_DIR" ] || [ -d "$MATBOOK_CODEX_DIR" ] \
+    || die "MATBOOK_CODEX_DIR $MATBOOK_CODEX_DIR does not exist. Create it, or remove the setting to use the runner's own volume."
+}
+
+codex_signed_in() {
+  compose run --rm --no-deps -T runner codex login status 2>/dev/null | grep -q '^Logged in'
 }
 
 command=${1:-up}
@@ -97,6 +104,7 @@ case "$command" in
     port=$(setting MATBOOK_PORT)
     echo "Matbook is running at http://127.0.0.1:${MATBOOK_PORT:-${port:-8080}}"
     [ -z "$public" ] || echo "On your tailnet: $public"
+    codex_signed_in || echo "Note: the runner is not signed in to Codex yet, so analyses will wait. Run ./matbook codex-login once."
     ;;
   stop) compose stop "$@" ;;
   down)
@@ -124,9 +132,13 @@ case "$command" in
     echo "Backed up to $db and $excerpts"
     ;;
   codex-login)
-    mkdir -p -m 700 "$MATBOOK_CODEX_DIR"
+    [ -z "$MATBOOK_CODEX_DIR" ] || mkdir -p -m 700 "$MATBOOK_CODEX_DIR"
     compose run --rm --no-deps runner codex login --device-auth
     ;;
+  codex-status)
+    if codex_signed_in; then echo "The runner is signed in to Codex."
+    else echo "The runner is not signed in to Codex. Run ./matbook codex-login."; exit 1; fi
+    ;;
   compose) compose "$@" ;;
-  *) die "unknown command $command (up, stop, down, logs, ps, config, backup, codex-login, compose)" ;;
+  *) die "unknown command $command (up, stop, down, logs, ps, config, backup, codex-login, codex-status, compose)" ;;
 esac

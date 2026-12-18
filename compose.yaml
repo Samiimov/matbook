@@ -43,7 +43,7 @@ services:
       - ${MATBOOK_MEDIA_DIR:-empty}:/mnt/videos:ro
       - excerpts:/app/excerpts
   # Whisper + Codex. Reaches only the app's API and the internet: no database
-  # network and no video folder. Runs as the owner so it can use their Codex sign-in.
+  # network and no video folder. Signs in to Codex separately: ./matbook codex-login.
   runner:
     profiles: [runner]  # started by ./matbook; plain development stacks never spend Codex quota
     build:
@@ -68,7 +68,8 @@ services:
       MATBOOK_RUNNER_TOKEN_FILE: /run/matbook/runner-token
       MATBOOK_WHISPER_MODEL: ${MATBOOK_WHISPER_MODEL:-small}
     volumes:
-      - ${MATBOOK_CODEX_DIR:-${HOME}/.codex}:/codex
+      # Its own Codex folder (only its sign-in); never the owner's ~/.codex.
+      - ${MATBOOK_CODEX_DIR:-codex-home}:/codex
       - runner-token:/run/matbook:ro
       - whisper-models:/models
 networks:
@@ -80,3 +81,4 @@ volumes:
   excerpts:
   runner-token:
   whisper-models:
+  codex-home:
