@@ -63,6 +63,7 @@ export function Editor({ current }: { current?: Guide }) {
           steps: steps.map((s) => ({
             ...s,
             uncertain: (s.uncertain ?? []).map((q) => q.trim()).filter(Boolean),
+            variations: (s.variations ?? []).filter((v) => v.text.trim()),
           })),
         },
         current,
@@ -219,6 +220,45 @@ export function Editor({ current }: { current?: Guide }) {
                   onChange={(e) => updateStep(i, { detail: e.target.value })}
                 />
               </label>
+              {!!step.teachers?.length && (
+                <small>Taught by {step.teachers.join(', ')}</small>
+              )}
+              {!!step.variations?.length && (
+                <fieldset className="questions">
+                  <legend>Variations</legend>
+                  {step.variations.map((v, k) => (
+                    <div key={k}>
+                      <small>{v.label}</small>
+                      <div className="row">
+                        <textarea
+                          aria-label={`Variation ${k + 1} for step ${i + 1}`}
+                          maxLength={2000}
+                          value={v.text}
+                          onChange={(e) =>
+                            updateStep(i, {
+                              variations: (step.variations ?? []).map((x, n) =>
+                                n === k ? { ...x, text: e.target.value } : x,
+                              ),
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateStep(i, {
+                              variations: (step.variations ?? []).filter(
+                                (_, n) => n !== k,
+                              ),
+                            })
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </fieldset>
+              )}
               <fieldset className="questions">
                 <legend>Check in video</legend>
                 {(step.uncertain ?? []).map((q, k) => (

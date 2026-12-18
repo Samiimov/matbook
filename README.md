@@ -59,6 +59,16 @@ Restore only into a new installation, before its first `./matbook up`. The dump 
 
 **Library.** Start with **New technique**. Search with words and tags, for example `#halfgard #kneecut`, where aliases and case don't matter. Quick review shows one step at a time; Detailed study shows every step and instructor note. Edits create a new revision. An edited guide needs re-verification, and "personally tested" is tracked separately.
 
+**Versions and combined guides.** The same technique often appears in several videos or from several instructors. Drafts with the same name and top/bottom role are grouped automatically, and the library shows one card such as *"Knee Cut Pass · 3 versions"*.
+
+- **On the technique page,** the tabs switch between the **Combined** guide and each original version.
+- **Write combined guide** asks Codex to merge the versions into one step list. Each step shows who teaches it, differences become labeled variations with their own loops, and every step links back to the version steps it came from.
+- **What is sent:** only the versions' text (names, steps, details). No transcripts, stills or videos. Versions whose video is set to local only are left out, and your own hand-written guides are included only if you tick **Include my own guides**.
+- **When versions change:** a new version makes the page show *"1 new version since this guide was written · Update guide"*. Updates add a revision and never overwrite your edits.
+- **Similar names,** such as *Knee Slice* and *Knee Cut Pass*, appear under **Duplicates** (linked from Analyses). There you choose **Same technique**, **Different** or **Ask Codex**.
+- **Manage versions** on a technique page lets you rename the group, add a technique to it, or remove a version.
+- **Group with another technique…** on any technique that isn't grouped yet lets you pick the matching technique yourself. Saving a technique in the editor also groups it with an exact name-and-role match, unless you removed it from that group before.
+
 **Stills and loops from a video.** In the editor, at a step, choose **Choose video**, pick a start, a 3–8 second loop and optionally a still offset, then **Extract locally** and **Attach to step**. The worker creates a JPEG and a muted MP4. Extraction never edits a saved guide, and identical ranges reuse earlier results.
 
 **AI drafts.** On **Videos**, choose **Analyze** on a folder (an instructional series, including subfolders) or on a single video. The confirmation lists the videos, their total length, roughly how many Codex calls it takes, and anything skipped: already analyzed, set to local only, already in another analysis, or longer than 6 hours. You can add an instructor and focus notes such as *"Only passing. Skip the intro talk."* Nothing is sent until you confirm.
@@ -99,4 +109,4 @@ bash test.sh                     # API, runner, browser journeys and Codex sandb
 bash tests/deploy/test-matbook.sh  # ./matbook settings and a real SMB mount from a throwaway Samba container
 ```
 
-Neither check contacts OpenAI. Both use their own Compose projects and remove their volumes afterwards. For the backend alone: `dc run --build --rm app python -m pytest -q -p no:cacheprovider server/tests`.
+Neither check contacts OpenAI. Both use their own Compose projects and remove their volumes afterwards. If port 18080 is busy, run `MATBOOK_TEST_PORT=18090 bash test.sh`. For the backend alone: `dc run --build --rm app python -m pytest -q -p no:cacheprovider server/tests`.

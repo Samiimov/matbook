@@ -31,6 +31,21 @@ class Citation(BaseModel):
     endMs: int
 
 
+class Ref(BaseModel):
+    """A step of a version, pinned to the revision a combined guide was written from."""
+
+    techniqueId: UUID
+    revision: int = Field(ge=1)
+    stepIndex: int = Field(ge=0)
+
+
+class Variation(BaseModel):
+    label: str = Field(max_length=200)
+    text: str = Field(pattern=r"\S", max_length=2000)
+    basedOn: list[Ref] = []
+    excerptId: UUID | None = None
+
+
 class Step(BaseModel):
     cue: str = Field(pattern=r"\S")
     detail: str = ""
@@ -41,6 +56,10 @@ class Step(BaseModel):
         default=[], max_length=10
     )
     citations: list[Citation] = []
+    # Combined guides only: where the step comes from, who teaches it, and differences.
+    basedOn: list[Ref] = []
+    teachers: list[Annotated[str, StringConstraints(max_length=200)]] = []
+    variations: list[Variation] = Field(default=[], max_length=10)
 
 
 class Summary(BaseModel):
@@ -79,6 +98,9 @@ class Card(Summary):
     revision: int
     status: Status
     tested: bool
+    kind: Literal["version", "combined"] = "version"
+    groupId: UUID | None = None
+    versionCount: int = 1
 
 
 class Guide(Draft, Card):

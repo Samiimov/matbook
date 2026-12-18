@@ -1,0 +1,7 @@
+{
+  "$comment": "Matbook duplicate check, version 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["same", "reason"],
+  "properties": {"same": {"type": "boolean"}, "reason": {"type": "string"}}
+}

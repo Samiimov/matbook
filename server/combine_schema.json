@@ -1,0 +1,46 @@
+{
+  "$comment": "Matbook combined guide, version 1. Versions are V1, V2, ... and steps are numbered from 1 within each version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["steps"],
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cue", "detail", "basedOn", "uncertain", "variations"],
+        "properties": {
+          "cue": {"type": "string"},
+          "detail": {"type": "string"},
+          "basedOn": {"$ref": "#/$defs/refs"},
+          "uncertain": {"type": "array", "items": {"type": "string"}},
+          "variations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["version", "text", "basedOn"],
+              "properties": {
+                "version": {"type": "string"},
+                "text": {"type": "string"},
+                "basedOn": {"$ref": "#/$defs/refs"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "step"],
+        "properties": {"version": {"type": "string"}, "step": {"type": "integer"}}
+      }
+    }
+  }
+}

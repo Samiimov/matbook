@@ -290,3 +290,79 @@ def test_transcription_progress_in_heartbeats(codex):
     server.job.update(kind="transcribe", stills=[])
     go(server, transcriber=slow, heartbeat_every=0.1)
     assert {"status": "transcribing", "progress": 50} in server.beat_bodies
+
+
+PAYLOAD = {
+    "groupId": "g",
+    "name": "Knee Cut Pass",
+    "includeOwn": False,
+    "versions": [
+        {
+            "label": "V1",
+            "teacher": "Coach A",
+            "name": "Knee Cut Pass",
+            "position": "Half Guard",
+            "role": "top",
+            "tags": [],
+            "steps": [
+                {"cue": "Underhook", "detail": "", "uncertain": []},
+                {"cue": "Knee across", "detail": "", "uncertain": []},
+            ],
+        },
+        {
+            "label": "V2",
+            "teacher": "Coach B",
+            "name": "Knee Cut Pass",
+            "position": "Half Guard",
+            "role": "top",
+            "tags": [],
+            "steps": [
+                {"cue": "Underhook too", "detail": "", "uncertain": []},
+                {"cue": "Hip frame", "detail": "", "uncertain": []},
+            ],
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "kind, schema", [("combine", "combine_schema.json"), ("match", "match_schema.json")]
+)
+def test_text_jobs(codex, kind, schema):
+    server = FakeServer(mode="transcript-only")
+    payload = (
+        PAYLOAD
+        if kind == "combine"
+        else {
+            "a": {
+                "name": "Knee Slice",
+                "position": "Half Guard",
+                "role": "top",
+                "cues": ["Underhook"],
+            },
+            "b": {
+                "name": "Knee Cut Pass",
+                "position": "Half Guard",
+                "role": "top",
+                "cues": ["Underhook too"],
+            },
+        }
+    )
+    server.job.update(kind=kind, payload=payload, stills=[], startMs=0, endMs=0)
+    assert go(server) == 1
+    (call,) = codex()
+    assert Path(call["argv"][call["argv"].index("--output-schema") + 1]).name == schema
+    assert "-i" not in call["argv"]
+    assert not any(r.endswith("/audio") for r in server.requests)
+    assert "transcript" not in server.posted
+    if kind == "combine":
+        assert (
+            "V2 — taught by Coach B" in call["stdin"]
+            and "2. Hip frame" in call["stdin"]
+        )
+        assert server.posted["result"]["steps"][0]["basedOn"][0] == {
+            "version": "V1",
+            "step": 1,
+        }
+    else:
+        assert "Knee Slice" in call["stdin"] and server.posted["result"]["same"] is True

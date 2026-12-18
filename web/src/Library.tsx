@@ -172,6 +172,12 @@ export function Library() {
               </b>
               <h2>{c.name} ↗</h2>
               <small>{c.tags.map((t) => '#' + t).join(' ')}</small>
+              {(c.versionCount ?? 1) > 1 && (
+                <small className="versions">
+                  {c.versionCount} versions
+                  {c.kind === 'combined' ? ' · Combined guide ✓' : ''}
+                </small>
+              )}
               <footer>
                 {labels[c.status]}
                 {c.tested ? ' · Tested' : ''}

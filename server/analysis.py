@@ -275,10 +275,17 @@ def create_drafts(conn, techniques, states, source: Source) -> list:
         )
         key = uuid4()
         conn.execute(
-            "INSERT INTO techniques(id, status) VALUES (%s, 'ai-generated')", (key,)
+            "INSERT INTO techniques(id, status, origin) VALUES (%s, 'ai-generated', 'analysis')",
+            (key,),
         )
         append_revision(conn, key, 1, draft)
         drafts.append(key)
+    from .grouping import auto_group, suggest
+
+    for key in drafts:
+        auto_group(conn, key)
+    if drafts:
+        suggest(conn, drafts)
     return drafts
 
 
@@ -426,7 +433,7 @@ def create(data: Request_, request: Request, conn: Database):
 @router.get("")
 def listing(conn: Database):
     return conn.execute(
-        f"SELECT {FIELDS} FROM analyses WHERE run_id IS NULL ORDER BY created_at DESC LIMIT 200"
+        f"SELECT {FIELDS} FROM analyses WHERE run_id IS NULL AND kind = 'section' ORDER BY created_at DESC LIMIT 200"
     ).fetchall()
 
 

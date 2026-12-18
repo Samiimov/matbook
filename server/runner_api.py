@@ -126,7 +126,18 @@ def claim(data: Claim, request: Request, conn: Database):
         ).fetchone()
         if not row:
             return Response(status_code=204)
-        mode = current_mode(conn, row, request)
+        if row["kind"] in ("combine", "match"):
+            from .combine_guides import claim_payload
+
+            # Text-only jobs need no video file; combine rechecks privacy per version.
+            payload = claim_payload(conn, row)
+            if payload is None:
+                block(conn, row["id"], "No version may be sent any more.")
+                continue
+            mode = "transcript-only"
+        else:
+            payload = None
+            mode = current_mode(conn, row, request)
         if mode is None:
             block(conn, row["id"], MOVED)
             continue
@@ -180,6 +191,7 @@ def claim(data: Claim, request: Request, conn: Database):
         return {
             "id": row["id"],
             "kind": row["kind"],
+            "payload": payload,
             "lease": lease,
             "startMs": row["start_ms"],
             "endMs": row["end_ms"],
@@ -227,6 +239,10 @@ def heartbeat(
     if row and row["runner"] == lease and row["status"] == "canceled":
         return {"mode": row["mode"], "canceled": True}
     row = holder(conn, key, lease)
+    if row["kind"] in ("combine", "match"):
+        # Text-only jobs have no video; their privacy was checked when claimed.
+        conn.execute("UPDATE analyses SET status=%s WHERE id=%s", (beat.status, key))
+        return {"mode": "transcript-only", "canceled": False}
     mode = current_mode(conn, row, request)
     if mode is None:
         block(conn, key, MOVED)
@@ -336,6 +352,10 @@ def result(
     key: UUID, data: Annotated[Any, Body()], conn: Database, lease: Lease = NO_LEASE
 ):
     row = holder(conn, key, lease)
+    if row["kind"] in ("combine", "match"):
+        from .combine import accept
+
+        return accept(conn, row, data)
     from .analysis import accept_result
 
     return accept_result(conn, row, data)
