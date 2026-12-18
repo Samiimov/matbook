@@ -40,6 +40,36 @@ RESULT = {
 }
 
 
+COMBINED = {
+    "steps": [
+        {
+            "cue": "Win the underhook",
+            "detail": "Both versions start here.",
+            "basedOn": [{"version": "V1", "step": 1}, {"version": "V2", "step": 1}],
+            "uncertain": [],
+            "variations": [
+                {
+                    "version": "V2",
+                    "text": "Frame on the hip first.",
+                    "basedOn": [{"version": "V2", "step": 2}],
+                }
+            ],
+        },
+        {
+            "cue": "Slide the knee across",
+            "detail": "",
+            "basedOn": [{"version": "V1", "step": 2}],
+            "uncertain": [],
+            "variations": [],
+        },
+    ]
+}
+MATCH = {
+    "same": True,
+    "reason": "Both describe slicing the knee across from half guard.",
+}
+
+
 def main():
     argv = sys.argv[1:]
     prompt = sys.stdin.read() if "-" in argv else ""
@@ -59,8 +89,12 @@ def main():
     if mode == "sleep":
         time.sleep(60)
     output = argv[argv.index("-o") + 1]
+    schema = os.path.basename(argv[argv.index("--output-schema") + 1])
+    result = {"combine_schema.json": COMBINED, "match_schema.json": MATCH}.get(
+        schema, RESULT
+    )
     with open(output, "w") as f:
-        f.write("not json" if mode == "invalid" else json.dumps(RESULT))
+        f.write("not json" if mode == "invalid" else json.dumps(result))
     return 0
 
 

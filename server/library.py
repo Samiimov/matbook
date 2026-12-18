@@ -24,10 +24,13 @@ CURRENT = """SELECT t.*, r.draft FROM techniques t JOIN revisions r
              ON r.technique_id=t.id AND r.revision=t.revision"""
 
 
-def guide(row):
+def guide(row, version_count: int = 1):
     if not row:
         raise HTTPException(404, "Technique not found")
-    return Guide(**row.pop("draft"), **row)
+    row = dict(row)
+    draft = row.pop("draft")
+    row["groupId"] = row.pop("group_id", None)
+    return Guide(**draft, **row, versionCount=version_count)
 
 
 @router.get("/techniques", response_model=list[Card])
@@ -46,11 +49,45 @@ def techniques(
         else:
             clauses.append("""(strpos(lower(draft->>'name'), lower(%s)) > 0 OR EXISTS
                 (SELECT FROM jsonb_array_elements(draft->'steps') s
-                 WHERE strpos(lower(s->>'cue'), lower(%s)) > 0))""")
-            values.extend([word, word])
+                 WHERE strpos(lower(s->>'cue'), lower(%s)) > 0) OR EXISTS
+                (SELECT FROM groups g WHERE g.id = t.group_id
+                 AND strpos(lower(g.name), lower(%s)) > 0))""")
+            values.extend([word, word, word])
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     sql = CURRENT + where + " ORDER BY draft->>'name', id"
-    return [guide(r) for r in conn.execute(sql, values)]
+    return collapse(conn, conn.execute(sql, values).fetchall())
+
+
+def collapse(conn, rows):
+    """One card per group of two or more versions; other techniques as they are.
+
+    A group's card is its combined guide when it has one, else its first version,
+    and appears when any member matches the search.
+    """
+    from .grouping import version_counts
+
+    counts = version_counts(conn)
+    cards, shown = [], set()
+    for row in rows:
+        gid = row["group_id"]
+        if not gid or counts.get(gid, 0) < 2:
+            if row["kind"] == "version":
+                cards.append(guide(row))
+            continue
+        if gid in shown:
+            continue
+        shown.add(gid)
+        members = conn.execute(
+            CURRENT
+            + " WHERE t.group_id=%s ORDER BY (t.kind='combined') DESC, draft->>'name', id",
+            (gid,),
+        ).fetchall()
+        name = conn.execute("SELECT name FROM groups WHERE id=%s", (gid,)).fetchone()[
+            "name"
+        ]
+        card = guide(members[0], version_count=counts[gid])
+        cards.append(card.model_copy(update={"name": name}))
+    return sorted(cards, key=lambda c: (c.name.casefold(), str(c.id)))
 
 
 @router.get("/filters")

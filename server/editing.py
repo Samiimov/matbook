@@ -43,6 +43,7 @@ def create(draft: Draft, conn: Database) -> Guide:
     key = uuid4()
     conn.execute("INSERT INTO techniques(id) VALUES (%s)", (key,))
     append_revision(conn, key, 1, draft)
+    group_exact_match(conn, key)
     return detail(key, conn)
 
 
@@ -55,7 +56,15 @@ def replace(key: UUID, change: Change, conn: Database) -> Guide:
         "UPDATE techniques SET revision=revision+1, status='needs-correction' WHERE id=%s",
         (key,),
     )
+    group_exact_match(conn, key)
     return detail(key, conn)
+
+
+def group_exact_match(conn, key):
+    """A saved technique joins an exact name-and-role match, unless split out before."""
+    from .grouping import auto_group
+
+    auto_group(conn, key)
 
 
 @router.patch("/{key}/review")

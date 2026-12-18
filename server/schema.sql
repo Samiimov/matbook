@@ -112,3 +112,43 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_by_request ON events(request_id, id);
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS finished_at timestamptz;
+-- Combined guides: groups of versions of the same technique.
+CREATE TABLE IF NOT EXISTS groups (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    role text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE techniques ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'owner';
+ALTER TABLE techniques ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'version';
+ALTER TABLE techniques ADD COLUMN IF NOT EXISTS group_id uuid REFERENCES groups ON DELETE SET NULL;
+ALTER TABLE techniques ADD COLUMN IF NOT EXISTS written_from jsonb;
+-- Versions the owner split out of a group never rejoin it automatically.
+CREATE TABLE IF NOT EXISTS splits (
+    group_id uuid NOT NULL REFERENCES groups ON DELETE CASCADE,
+    source text NOT NULL,
+    name_key text NOT NULL,
+    PRIMARY KEY (group_id, source, name_key)
+);
+-- Answered suggestions, by normalized name keys (sorted), never suggested again.
+CREATE TABLE IF NOT EXISTS pairs (
+    a text NOT NULL,
+    b text NOT NULL,
+    answer text NOT NULL,
+    PRIMARY KEY (a, b)
+);
+CREATE TABLE IF NOT EXISTS suggestions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    technique_a uuid NOT NULL REFERENCES techniques ON DELETE CASCADE,
+    technique_b uuid NOT NULL REFERENCES techniques ON DELETE CASCADE,
+    score real NOT NULL,
+    status text NOT NULL DEFAULT 'open',
+    verdict text,
+    reason text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (technique_a, technique_b)
+);
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS payload jsonb;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS target_id uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS one_combined_per_group ON techniques(group_id)
+    WHERE kind = 'combined';

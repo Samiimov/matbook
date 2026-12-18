@@ -4,7 +4,8 @@ import { Editor } from './Editor'
 import { Reader } from './Reader'
 import { Videos } from './Videos'
 import { Analyses } from './Analyses'
-import { getGuide, type Guide } from './api'
+import { Duplicates } from './Duplicates'
+import { getGuide, request, type Guide } from './api'
 import { useEffect, useState } from 'react'
 import './style.css'
 
@@ -13,6 +14,13 @@ function App() {
   const id = params.get('guide')
   const edit = params.has('edit')
   const view = params.get('view')
+  const [openSuggestions, setOpenSuggestions] = useState(0)
+  useEffect(() => {
+    // How many duplicate suggestions wait for an answer, shown in the menu.
+    request<unknown[]>('/api/suggestions')
+      .then((list) => setOpenSuggestions(list.length))
+      .catch(() => undefined)
+  }, [])
   const [guide, setGuide] = useState<Guide>()
   const [error, setError] = useState(false)
   useEffect(() => {
@@ -24,6 +32,7 @@ function App() {
   function content() {
     if (view === 'videos') return <Videos />
     if (view === 'analyses') return <Analyses />
+    if (view === 'duplicates') return <Duplicates />
     if (error) return 'Guide unavailable.'
     if (id && !guide) return 'Loading…'
     if (edit) return <Editor current={guide} />
@@ -40,6 +49,14 @@ function App() {
             <a href="/">Techniques</a>
             <a href="/?view=videos">Videos</a>
             <a href="/?view=analyses">Analyses</a>
+            <a href="/?view=duplicates">
+              Duplicates
+              {openSuggestions > 0 && (
+                <span className="count" aria-label={`${openSuggestions} open`}>
+                  {openSuggestions}
+                </span>
+              )}
+            </a>
           </div>
         </nav>
       </header>

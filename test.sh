@@ -4,7 +4,8 @@ set -euo pipefail
 [ -f matbook ] && [ -f test.sh ] || { echo "run from the repository root: bash test.sh" >&2; exit 1; }
 project="matbook-check-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 dt() { docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.test.yaml --profile runner "$@"; }
-export MATBOOK_PORT=18080
+export MATBOOK_PORT=${MATBOOK_TEST_PORT:-18080}  # another port if 18080 is busy
+export MATBOOK_TEST_PORT=$MATBOOK_PORT
 unset MATBOOK_RUNNER_TOKEN MATBOOK_PUBLIC_URL  # exercise the shared token file
 rm -rf .tmp/codex && mkdir -p .tmp/codex
 MATBOOK_CODEX_DIR=$PWD/.tmp/codex  # the stand-in Codex needs no sign-in
@@ -29,16 +30,17 @@ dt run --rm --no-deps -T --entrypoint sh runner -c \
   'codex sandbox -- true && ! codex sandbox -- sh -c "touch /codex/probe" 2>/dev/null && ! test -e /codex/probe'
 echo "Codex sandbox OK in runner container"
 dt run --rm app python -m server.demo
-(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts tests/auto.spec.ts tests/videos.spec.ts)
+(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts tests/auto.spec.ts tests/videos.spec.ts tests/combined.spec.ts tests/group-with.spec.ts)
 dt restart
 dt up -d --wait
 python3 - <<'PY'
 import json
+import os
 from urllib.request import urlopen
 
 
 def get(path):
-    with urlopen('http://127.0.0.1:18080/api/techniques' + path, timeout=5) as response:
+    with urlopen('http://127.0.0.1:' + os.environ['MATBOOK_PORT'] + '/api/techniques' + path, timeout=5) as response:
         return json.load(response)
 
 

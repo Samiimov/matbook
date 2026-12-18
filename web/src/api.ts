@@ -21,7 +21,17 @@ export type Excerpt = {
   startMs: number
   endMs: number
 }
+export type Ref = { techniqueId: string; revision: number; stepIndex: number }
+export type Variation = {
+  label: string
+  text: string
+  basedOn: Ref[]
+  excerptId: string | null
+}
 export type Step = {
+  basedOn?: Ref[]
+  teachers?: string[]
+  variations?: Variation[]
   excerptId?: string | null
   uncertain?: string[]
   cue: string
@@ -43,6 +53,9 @@ export type Card = Omit<Draft, 'sources' | 'steps'> & {
   revision: number
   status: Status
   tested: boolean
+  kind?: 'version' | 'combined'
+  groupId?: string | null
+  versionCount?: number
 }
 export type Guide = Draft & Card
 export type Filters = { q: string; position: string; role: string }
@@ -169,4 +182,38 @@ export function clock(ms: number) {
 export function stillCount(lengthMs: number) {
   const step = Math.max(10000, Math.ceil(lengthMs / 24))
   return Math.min(24, Math.ceil(lengthMs / step))
+}
+
+export type Group = {
+  id: string
+  name: string
+  role: Role
+  versions: Guide[]
+  combined: Guide | null
+  stale: boolean
+  newVersions: number
+  writing: boolean
+  lastError: string | null
+  notes: string | null
+}
+/** Instructor (or video) per version; repeated instructors get their video added. */
+export function teacherLabels(versions: Guide[]) {
+  const base = versions.map((v) => {
+    const s = v.sources[0]
+    return {
+      id: v.id,
+      label: s?.instructor?.trim() || s?.title || 'Your guide',
+      title: s?.title ?? '',
+    }
+  })
+  const counts = new Map<string, number>()
+  base.forEach((b) => counts.set(b.label, (counts.get(b.label) ?? 0) + 1))
+  return new Map(
+    base.map((b) => [
+      b.id,
+      (counts.get(b.label) ?? 0) > 1 && b.title
+        ? `${b.label} · ${b.title}`
+        : b.label,
+    ]),
+  )
 }

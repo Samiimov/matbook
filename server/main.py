@@ -4,11 +4,24 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import psycopg
 from fastapi import FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
+from psycopg.rows import dict_row
 
-from . import analysis, db, editing, library, media, privacy, requests, runner_api
+from . import (
+    analysis,
+    combine_guides,
+    db,
+    editing,
+    grouping,
+    library,
+    media,
+    privacy,
+    requests,
+    runner_api,
+)
 
 
 def runner_token() -> str:
@@ -54,6 +67,8 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         db.initialize(database)
+        with psycopg.connect(database, row_factory=dict_row) as conn:
+            grouping.backfill(conn)
         yield
 
     app = FastAPI(lifespan=lifespan)
@@ -75,6 +90,9 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
         + ([urlsplit(origin).hostname] if origin else []),
     )
     app.include_router(library.router)
+    app.include_router(grouping.router)
+    app.include_router(grouping.suggestions)
+    app.include_router(combine_guides.router)
     app.include_router(editing.router)
     app.mount("/", StaticFiles(directory="dist", html=True))
     return app

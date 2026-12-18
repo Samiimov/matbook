@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { GroupPanel, GroupWith } from './Group'
 import {
   type Excerpt,
   request,
@@ -137,6 +138,11 @@ export function Reader({
       <h1>{g.name}</h1>
       <small data-testid="status">{labels[g.status]}</small> ·{' '}
       <small>{g.tags.map((t) => '#' + t).join(' ')}</small>
+      {g.groupId ? (
+        <GroupPanel guide={g} />
+      ) : (
+        g.kind !== 'combined' && <GroupWith guide={g} />
+      )}
       <section className="row">
         <button aria-pressed={!deep} onClick={() => move(index, false)}>
           Quick review
@@ -159,7 +165,36 @@ export function Reader({
                   Step {i + 1} of {g.steps.length}
                 </b>
                 <h2>{step.cue}</h2>
+                {!!step.teachers?.length && (
+                  <div className="teachers" data-testid="teachers">
+                    {step.teachers.map((t) => (
+                      <span key={t}>{t}</span>
+                    ))}
+                  </div>
+                )}
                 <p>{step.detail}</p>
+                {!!step.variations?.length && (
+                  <ul className="variations">
+                    {step.variations.map((v, k) => (
+                      <li key={k} data-testid="variation">
+                        <b>{v.label}</b> {v.text}
+                        {v.excerptId && (
+                          <Media
+                            step={{
+                              cue: v.text,
+                              detail: '',
+                              stillId: null,
+                              clipId: null,
+                              citations: [],
+                              excerptId: v.excerptId,
+                            }}
+                            index={i}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {!!step.uncertain?.length && (
                   <div className="check">
                     <b>Check in video:</b>
