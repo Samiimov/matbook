@@ -51,6 +51,12 @@ printf "MATBOOK_VIDEO_SOURCE=smb\nMATBOOK_SMB_SHARE=//127.0.0.1/videos/bjj\nMATB
 volume() { MATBOOK_ENV_FILE=$1 ./matbook config | grep -o 'matbook-smb-[0-9a-f]*' | head -1; }
 [ "$(volume "$work/commented-smb.env")" = "$(volume "$work/plain-smb.env")" ] || fail "password misread"
 
+# The runner has its own Codex folder (a volume) unless MATBOOK_CODEX_DIR names one.
+cfg=$(unset MATBOOK_CODEX_DIR; MATBOOK_ENV_FILE=$work/local.env ./matbook config)
+grep -q 'source: codex-home' <<<"$cfg" || fail "runner does not use its own codex-home volume"
+grep -q '\.codex' <<<"$cfg" && fail "personal ~/.codex is still mounted"
+MATBOOK_ENV_FILE=$work/local.env ./matbook config | grep -q "source: $work/codex" || fail "MATBOOK_CODEX_DIR ignored"
+
 # 2. Invalid settings fail clearly, before anything starts.
 printf 'MATBOOK_VIDEO_SOURCE=ftp\n' > "$work/bad.env"
 out=$(MATBOOK_ENV_FILE=$work/bad.env ./matbook up 2>&1) && fail "accepted ftp"

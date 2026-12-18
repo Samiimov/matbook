@@ -11,7 +11,7 @@ Codex runs in a read-only sandbox in an empty temporary directory, without web s
 
 ## Setup
 
-Normally you don't set up the runner yourself: `./matbook up` starts it as the `runner` container, using the Codex sign-in folder from `matbook.env` (default `~/.codex`) and a token the server creates automatically. See the main [README](../README.md).
+Normally you don't set up the runner yourself: `./matbook up` starts it as the `runner` container with its own Codex folder (the `codex-home` volume) and a token the server creates automatically. Sign it in once with `./matbook codex-login`; `./matbook codex-status` checks it. See the main [README](../README.md).
 
 To run it **outside Docker**, for example on another computer that reaches Matbook over Tailscale (Linux):
 

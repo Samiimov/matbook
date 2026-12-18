@@ -4,12 +4,12 @@ A private, single-owner jiu-jitsu reference library: search techniques by positi
 
 ## Run Matbook
 
-Requires Docker with Compose, and a Codex sign-in on this machine for AI drafts.
+Requires Docker with Compose. AI drafts use your ChatGPT plan through Codex.
 
 ```sh
 cp matbook.env.example matbook.env   # then edit it: video source, port, public URL
-codex login                          # once; or ./matbook codex-login on a machine without a browser
 ./matbook up                         # builds and starts app, worker, database and runner
+./matbook codex-login                # once: sign the runner in to Codex (shows a code to confirm in a browser)
 ```
 
 Open http://127.0.0.1:8080. Everything restarts automatically after a reboot until you run `./matbook stop`.
@@ -23,7 +23,7 @@ Guides made in an earlier development preview are in the Compose project `matboo
 | `./matbook logs -f runner` | Follow a service's logs (`app`, `worker`, `runner`, `db`) |
 | `./matbook ps` / `./matbook config` | Status, or the effective configuration with the SMB password hidden |
 | `./matbook backup` | Database dump and an archive of stills and loops in `backups/` |
-| `./matbook codex-login` | Sign in to Codex from inside the runner with a device code |
+| `./matbook codex-login` / `codex-status` | Sign the runner in to Codex with a device code, or check whether it is signed in |
 
 ### Videos: local folder or SMB share
 
@@ -79,7 +79,7 @@ A video moved to another folder needs a new analysis.
 
 Analyses use your ChatGPT plan's Codex usage limit, the same one as your coding sessions. When the limit is reached, Matbook shows *"Waiting for the Codex limit to reset"* and tries again every 30 minutes. Transcription continues in the meantime. Other Codex failures are retried once; after that, the video is published without that section and you can use **Retry failed sections**.
 
-**Security notes.** Matbook has no login: protect it with Tailscale, and never publish the port. The database is reachable only by the app and worker. The runner container runs as your user, with no capabilities, a read-only filesystem, and no database or video access. It does relax Docker's seccomp and AppArmor profiles, because Codex's own read-only sandbox (bubblewrap) needs that. It mounts your Codex sign-in folder read-write so Codex can refresh the sign-in. To run the runner on another machine instead, see [runner/README.md](runner/README.md).
+**Security notes.** Matbook has no login: protect it with Tailscale, and never publish the port. The database is reachable only by the app and worker. The runner container runs as your user, with no capabilities, a read-only filesystem, and no database or video access. It does relax Docker's seccomp and AppArmor profiles, because Codex's own read-only sandbox (bubblewrap) needs that. It has its own Codex folder (the `codex-home` volume) holding only its sign-in, so your personal Codex settings and `AGENTS.md` never apply to analyses or get sent with them. To run the runner on another machine instead, see [runner/README.md](runner/README.md).
 
 ## Development
 
