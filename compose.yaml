@@ -21,6 +21,7 @@ services:
     volumes:
       - ${MATBOOK_MEDIA_DIR:-empty}:/mnt/videos:ro
       - excerpts:/app/excerpts:ro
+      - previews:/app/previews:ro
       - runner-token:/run/matbook
     environment:
       MATBOOK_RUNNER_TOKEN: ${MATBOOK_RUNNER_TOKEN:-}
@@ -42,6 +43,7 @@ services:
     volumes:
       - ${MATBOOK_MEDIA_DIR:-empty}:/mnt/videos:ro
       - excerpts:/app/excerpts
+      - previews:/app/previews
   # Whisper + Codex. Reaches only the app's API and the internet: no database
   # network and no video folder. Signs in to Codex separately: ./matbook codex-login.
   runner:
@@ -79,6 +81,7 @@ volumes:
   data:
   empty:
   excerpts:
+  previews:
   runner-token:
   whisper-models:
   codex-home:

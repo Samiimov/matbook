@@ -41,6 +41,11 @@ CREATE TABLE IF NOT EXISTS analyses (
     published_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- A manual chapter can span several independent sections. Keep its original bounds.
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS chapter_start_ms bigint;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS chapter_end_ms bigint;
+CREATE INDEX IF NOT EXISTS chapter_history ON analyses(video_id,chapter_start_ms,chapter_end_ms,created_at)
+    WHERE chapter_start_ms IS NOT NULL;
 CREATE TABLE IF NOT EXISTS runner_seen (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     seen_at timestamptz NOT NULL
@@ -152,3 +157,41 @@ ALTER TABLE analyses ADD COLUMN IF NOT EXISTS payload jsonb;
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS target_id uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS one_combined_per_group ON techniques(group_id)
     WHERE kind = 'combined';
+
+CREATE TABLE IF NOT EXISTS video_previews (
+    video_id text PRIMARY KEY,
+    name text NOT NULL,
+    status text NOT NULL DEFAULT 'queued',
+    touched timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Basic indexing never queues an analysis. Keep the last published index during a rescan.
+CREATE TABLE IF NOT EXISTS chapter_indexes (
+    video_id text PRIMARY KEY,
+    name text NOT NULL,
+    queued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    attempt uuid NOT NULL DEFAULT gen_random_uuid(),
+    status text NOT NULL DEFAULT 'queued',
+    stage text NOT NULL DEFAULT '',
+    error text,
+    duration_ms bigint,
+    revision integer NOT NULL DEFAULT 0,
+    chapters jsonb NOT NULL DEFAULT '[]',
+    candidates jsonb NOT NULL DEFAULT '[]',
+    edited boolean NOT NULL DEFAULT false,
+    review boolean NOT NULL DEFAULT false,
+    profile text,
+    signatures bytea,
+    examples jsonb NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS chapter_images (
+    video_id text REFERENCES chapter_indexes ON DELETE CASCADE,
+    start_ms bigint NOT NULL,
+    jpeg bytea NOT NULL,
+    PRIMARY KEY (video_id, start_ms)
+);
+CREATE TABLE IF NOT EXISTS chapter_profiles (
+    name text PRIMARY KEY,
+    version integer NOT NULL DEFAULT 1,
+    examples jsonb NOT NULL DEFAULT '[]'
+);

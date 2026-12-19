@@ -13,6 +13,7 @@ export type Source = {
 }
 export type Citation = { sourceId: string; startMs: number; endMs: number }
 export type Excerpt = {
+  videoId: string
   originalAvailable?: boolean
   id: string
   status: 'queued' | 'running' | 'failed' | 'blocked' | 'completed' | 'canceled'

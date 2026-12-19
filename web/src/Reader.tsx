@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GroupPanel, GroupWith } from './Group'
+import { VideoPreview } from './VideoPreview'
 import {
   type Excerpt,
   request,
@@ -11,7 +12,7 @@ import {
 } from './api'
 
 function Media({ step, index }: { step: Step; index: number }) {
-  const [playing, play] = useState(false)
+  const [playing, play] = useState<'loop' | 'source' | null>(null)
   const [missing, fail] = useState(false)
   const [broken, hide] = useState(false)
   const local = step.excerptId ? '/api/excerpts/' + step.excerptId : null
@@ -25,7 +26,16 @@ function Media({ step, index }: { step: Step; index: number }) {
   if (!local && !step.stillId && !step.clipId) return null
   return (
     <div>
-      {playing ? (
+      {playing === 'source' && meta?.originalAvailable ? (
+        <VideoPreview
+          key={meta.id}
+          videoId={meta.videoId}
+          startMs={meta.startMs}
+          controls
+          playsInline
+          autoPlay
+        />
+      ) : playing === 'loop' ? (
         <video
           autoPlay
           muted
@@ -33,7 +43,7 @@ function Media({ step, index }: { step: Step; index: number }) {
           playsInline
           src={local ? local + '/clip' : '/api/sample/' + step.clipId}
           onError={() => {
-            play(false)
+            play(null)
             fail(true)
           }}
         />
@@ -51,8 +61,11 @@ function Media({ step, index }: { step: Step; index: number }) {
           <small>Clip unavailable</small>
         ) : (
           (local || step.clipId) && (
-            <button className="chip" onClick={() => play(!playing)}>
-              {playing ? 'Pause loop' : 'Play loop'}
+            <button
+              className="chip"
+              onClick={() => play(playing === 'loop' ? null : 'loop')}
+            >
+              {playing === 'loop' ? 'Pause loop' : 'Play loop'}
             </button>
           )
         )}
@@ -61,14 +74,27 @@ function Media({ step, index }: { step: Step; index: number }) {
         ) : meta?.originalAvailable === false ? (
           <small>Original unavailable</small>
         ) : meta ? (
-          <a
-            className="original"
-            target="_blank"
-            rel="noreferrer"
-            href={`${local}/original#t=${meta.startMs / 1000}`}
-          >
-            {meta.name} · {time(meta.startMs)}–{time(meta.endMs)} ↗
-          </a>
+          <>
+            <button
+              className="chip"
+              onClick={() => play(playing === 'source' ? null : 'source')}
+            >
+              {playing === 'source'
+                ? 'Close source'
+                : `Play source · ${time(meta.startMs)}`}
+            </button>
+            <small>
+              {meta.name} · {time(meta.startMs)}–{time(meta.endMs)}
+            </small>
+            <a
+              className="original"
+              target="_blank"
+              rel="noreferrer"
+              href={`${local}/original#t=${meta.startMs / 1000}`}
+            >
+              Open original file ↗
+            </a>
+          </>
         ) : (
           <small>Local excerpt</small>
         )}

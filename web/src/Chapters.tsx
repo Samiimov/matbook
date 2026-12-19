@@ -1,0 +1,705 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  activeAnalysis,
+  analysisLabels,
+  request,
+  send,
+  url,
+  type Video,
+} from './api'
+import {
+  ChapterAnalysis,
+  stamp,
+  useChapterHistory,
+  type Selection,
+} from './ChapterAnalysis'
+
+import { VideoPreview } from './VideoPreview'
+
+const endpoint = '/api/indexing'
+type Chapter = {
+  title: string
+  startMs: number
+  origin: string
+  cardMs?: number
+  contentMs?: number
+  raw?: string
+  image?: boolean
+}
+type Entry = {
+  id: string
+  name: string
+  revision: number
+  durationMs: number
+  status: string
+  stage: string
+  error: string | null
+  chapters: Chapter[]
+  candidates: Chapter[]
+  edited: boolean
+  review: boolean
+  profile: string | null
+}
+type Profile = { name: string; version: number; count: number }
+const active = ['queued', 'running', 'paused']
+const actions: Record<string, string[]> = {
+  queued: ['Pause', 'Cancel'],
+  running: ['Pause', 'Cancel'],
+  paused: ['Resume', 'Cancel'],
+  failed: ['Retry'],
+  blocked: ['Retry'],
+  canceled: ['Retry'],
+}
+
+export function IndexPreview({
+  videos,
+  close,
+  reindex = false,
+}: {
+  videos: Pick<Video, 'id' | 'name'>[]
+  close: () => void
+  reindex?: boolean
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [existing, setExisting] = useState<Entry[]>()
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [profile, setProfile] = useState('')
+  const [again, setAgain] = useState(reindex)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    dialog.current?.showModal()
+    Promise.all([
+      request<Entry[]>(endpoint),
+      request<Profile[]>(endpoint + '/profiles'),
+    ])
+      .then(([items, options]) => {
+        setExisting(items)
+        setProfiles(options)
+      })
+      .catch(() => setError('Cannot load the queue. Close and try again.'))
+  }, [])
+  const byId = new Map(existing?.map((item) => [item.id, item]))
+  const selection = videos.map((video) => {
+    const item = byId.get(video.id)
+    const skip =
+      item && active.includes(item.status)
+        ? 'Already queued'
+        : item?.revision && !again
+          ? 'Already indexed'
+          : ''
+    return { ...video, skip }
+  })
+  const ids = selection.filter((item) => !item.skip).map((item) => item.id)
+  async function queue() {
+    setBusy(true)
+    try {
+      await send(endpoint, 'POST', {
+        ids,
+        again,
+        profile: profile || null,
+        version: profiles.find((p) => p.name === profile)?.version,
+      })
+      location.href = '/?view=chapters'
+    } catch {
+      setError(
+        'Could not queue these videos. Reload to check for changed sources or profiles.',
+      )
+      setBusy(false)
+    }
+  }
+  return (
+    <dialog ref={dialog} onCancel={close} aria-label="Index videos">
+      <h2>Basic indexing</h2>
+      <p>
+        Find chapters, read title cards and cache thumbnails locally. Nothing
+        leaves this computer. No transcription or AI analysis.
+      </p>
+      {!existing && !error && <p>Checking the queue…</p>}
+      {existing && (
+        <>
+          <label>
+            Detection profile
+            <select
+              value={profile}
+              onChange={(e) => setProfile(e.target.value)}
+            >
+              <option value="">Automatic · learn per video</option>
+              {profiles.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name} · v{p.version} · {p.count} examples
+                </option>
+              ))}
+            </select>
+          </label>
+          {selection.some((v) => byId.get(v.id)?.revision) && (
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={again}
+                onChange={(e) => setAgain(e.target.checked)}
+              />
+              Reindex completed videos · keep my edits
+            </label>
+          )}
+          <p>
+            {ids.length} selected · {videos.length - ids.length} skipped
+          </p>
+          <ul className="index-list">
+            {selection.map((v) => (
+              <li key={v.id}>
+                {v.name} {v.skip && <strong>· {v.skip}</strong>}
+              </li>
+            ))}
+          </ul>
+          <small>
+            Allow roughly {(ids.length * 0.5).toFixed(1)} MB for {ids.length}{' '}
+            one-hour videos with ten chapters each. Actual storage varies. Only
+            thumbnails and index data are saved.
+          </small>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="row">
+        <button
+          disabled={!existing || !ids.length || busy}
+          className="dark"
+          onClick={queue}
+        >
+          Queue {ids.length} video{ids.length === 1 ? '' : 's'}
+        </button>
+        <button onClick={close}>Cancel</button>
+      </div>
+    </dialog>
+  )
+}
+
+function parse(value: string) {
+  if (!/^\d+:[0-5]\d(\.\d{1,3})?$/.test(value)) return NaN
+  const [minutes, seconds] = value.split(':').map(Number)
+  return minutes * 60000 + Math.round(seconds * 1000)
+}
+
+function ChapterEditor({
+  item,
+  close,
+  saved,
+}: {
+  item: Entry
+  close: () => void
+  saved: () => void
+}) {
+  const rows = (items: Chapter[]) =>
+    items.map((c) => ({ title: c.title, time: stamp(c.startMs) }))
+  const [draft, setDraft] = useState(() => rows(item.chapters))
+  const [message, setMessage] = useState('')
+  const [profile, setProfile] = useState(item.profile ?? '')
+  const [sample, setSample] = useState('0:00')
+  const [busy, setBusy] = useState(false)
+  const player = useRef<HTMLVideoElement>(null)
+  const markers = draft.map((row) => ({
+    title: row.title.trim(),
+    startMs: parse(row.time),
+  }))
+  const valid = markers.every(
+    ({ title, startMs }, i) =>
+      title &&
+      startMs < item.durationMs &&
+      (i === 0 ? startMs === 0 : startMs > markers[i - 1].startMs),
+  )
+  function update(i: number, patch: Partial<(typeof draft)[number]>) {
+    setDraft(draft.map((row, j) => (i === j ? { ...row, ...patch } : row)))
+  }
+  async function save() {
+    setBusy(true)
+    try {
+      await send(endpoint + '/' + item.id, 'PUT', {
+        revision: item.revision,
+        chapters: markers,
+      })
+      saved()
+    } catch {
+      setMessage(
+        'Not saved. The index may have changed. Reopen it before trying again.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function train(positive: boolean) {
+    setBusy(true)
+    try {
+      await send(endpoint + '/profiles/' + item.id, 'POST', {
+        name: profile.trim(),
+        startMs: parse(sample),
+        positive,
+        revision: item.revision,
+      })
+      setMessage(
+        'Example saved. Select this profile when indexing a video or folder.',
+      )
+    } catch {
+      setMessage('Example not saved. Check the time and index revision.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <article className="chapter-editor">
+      <h2>{item.name}</h2>
+      <p>
+        Starts are minutes:seconds, optionally with milliseconds. Each chapter
+        ends at the next start. The last ends at {stamp(item.durationMs)}.
+      </p>
+      {item.review && (
+        <section className="notice">
+          <h3>Rescan ready · your edits are still active</h3>
+          <ol>
+            {item.candidates.map((c) => (
+              <li key={c.startMs}>
+                {stamp(c.startMs)} · {c.title}
+              </li>
+            ))}
+          </ol>
+          <button
+            className="chip"
+            onClick={() => setDraft(rows(item.candidates))}
+          >
+            Preview replacing with rescan
+          </button>
+          <button onClick={() => setDraft(rows(item.chapters))}>
+            Restore my edits
+          </button>
+        </section>
+      )}
+      <details>
+        <summary>Teach a detection profile</summary>
+        <p>
+          Pause on a title card or a false match. Use an existing profile name
+          to update it. Examples stay local.
+        </p>
+        <VideoPreview
+          ref={player}
+          videoId={item.id}
+          preload="none"
+          controls
+          playsInline
+        />
+        <label>
+          Profile name
+          <input
+            maxLength={120}
+            value={profile}
+            onChange={(e) => setProfile(e.target.value)}
+          />
+        </label>
+        <label>
+          Example time
+          <input value={sample} onChange={(e) => setSample(e.target.value)} />
+        </label>
+        <button
+          onClick={() =>
+            setSample(
+              stamp(Math.round((player.current?.currentTime ?? 0) * 1000)),
+            )
+          }
+        >
+          Use playhead
+        </button>
+        {[true, false].map((positive) => (
+          <button
+            key={String(positive)}
+            className="chip"
+            disabled={
+              busy || !profile.trim() || !(parse(sample) < item.durationMs)
+            }
+            onClick={() => train(positive)}
+          >
+            {positive ? 'Title card' : 'False match'}
+          </button>
+        ))}
+      </details>
+      {draft.map((row, i) => {
+        const middle = Math.floor(
+          (markers[i].startMs + (markers[i + 1]?.startMs ?? item.durationMs)) /
+            2,
+        )
+        return (
+          <section key={i}>
+            <div className="fields">
+              <label>
+                Start {i + 1}
+                <input
+                  disabled={!i}
+                  value={row.time}
+                  onChange={(e) => update(i, { time: e.target.value })}
+                />
+              </label>
+              <label>
+                Title {i + 1}
+                <input
+                  maxLength={500}
+                  value={row.title}
+                  onChange={(e) => update(i, { title: e.target.value })}
+                />
+              </label>
+            </div>
+            <button
+              disabled={!valid || middle <= markers[i].startMs}
+              onClick={() =>
+                setDraft([
+                  ...draft.slice(0, i + 1),
+                  { title: 'New chapter', time: stamp(middle) },
+                  ...draft.slice(i + 1),
+                ])
+              }
+            >
+              Split
+            </button>
+            {i > 0 && (
+              <button onClick={() => setDraft(draft.filter((_, n) => n !== i))}>
+                Merge into previous
+              </button>
+            )}
+          </section>
+        )
+      })}
+      {!valid && (
+        <p role="alert">
+          Name every chapter and enter increasing times within the video, for
+          example 3:15.5.
+        </p>
+      )}
+      {message && <p role="status">{message}</p>}
+      <button className="dark" disabled={busy || !valid} onClick={save}>
+        Save chapters
+      </button>
+      <button onClick={close}>Cancel</button>
+    </article>
+  )
+}
+
+export function Chapters() {
+  const [items, setItems] = useState<Entry[]>()
+  const [available, setAvailable] = useState<Map<string, Video>>()
+  const { history, failed, refresh } = useChapterHistory()
+  const [checked, setChecked] = useState<Record<string, number[]>>({})
+  const [selection, setSelection] = useState<Selection>()
+  const [queued, setQueued] = useState(false)
+  function review(item: Entry, starts: number[], again = false) {
+    const video = available?.get(item.id)
+    if (video)
+      setSelection({
+        videoId: item.id,
+        revision: item.revision,
+        starts,
+        mode: video.mode,
+        again,
+      })
+  }
+  const missing = (item: Entry) => !!available && !available.has(item.id)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<Entry>()
+  const [preview, setPreview] = useState<Entry>()
+  const [playing, setPlaying] = useState('')
+  async function load() {
+    try {
+      setItems(await request<Entry[]>(endpoint))
+      setError('')
+    } catch {
+      setError('Could not refresh the chapter catalog.')
+    }
+  }
+  useEffect(() => {
+    load()
+    request<Video[]>('/api/videos')
+      .then((videos) => setAvailable(new Map(videos.map((v) => [v.id, v]))))
+      .catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    if (!items?.some((item) => ['running', 'queued'].includes(item.status)))
+      return
+    const timer = setTimeout(load, 2000)
+    return () => clearTimeout(timer)
+  }, [items])
+  async function control(targets: Entry[], action: string) {
+    try {
+      await send(`${endpoint}/queue/${action.toLowerCase()}`, 'POST', {
+        ids: targets.map((i) => i.id),
+      })
+      await load()
+    } catch {
+      setError('Queue state changed. Refresh to try again.')
+    }
+  }
+  if (editing)
+    return (
+      <ChapterEditor
+        item={editing}
+        close={() => setEditing(undefined)}
+        saved={() => {
+          setEditing(undefined)
+          load()
+        }}
+      />
+    )
+  const list = items ?? []
+  const term = query.trim().toLowerCase()
+  const matches = (text: string) => text.toLowerCase().includes(term)
+  const filtered = list.filter(
+    (item) => matches(item.name) || item.chapters.some((c) => matches(c.title)),
+  )
+  return (
+    <>
+      <h1>Chapters</h1>
+      <div className="row spread chapter-heading">
+        <p>
+          {list.filter((i) => i.revision && !missing(i)).length} indexed
+          {available && ` · ${available.size} available videos`} ·{' '}
+          {list.filter((i) => active.includes(i.status)).length} in queue
+        </p>
+        <a className="btn dark" href="/?view=videos">
+          Index videos
+        </a>
+      </div>
+      <input
+        type="search"
+        aria-label="Search chapters"
+        placeholder="Search chapter titles, videos or folders…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <div className="row">
+        {['Pause', 'Resume', 'Cancel', 'Retry'].map((action) => {
+          const group = filtered.filter((item) =>
+            actions[item.status]?.includes(action),
+          )
+          return (
+            group.length > 1 && (
+              <button
+                className="chip"
+                key={action}
+                onClick={() => control(group, action)}
+              >
+                {action} {group.length} matching jobs
+              </button>
+            )
+          )
+        })}
+      </div>
+      {error && (
+        <p role="alert">
+          {error} <button onClick={load}>Refresh</button>
+        </p>
+      )}
+      {!items && !error && <p>Loading…</p>}
+      {items && !filtered.length && (
+        <p>
+          {term
+            ? 'No matching chapters.'
+            : 'Choose a video or folder in Videos to build a local index.'}
+        </p>
+      )}
+      {failed && (
+        <p role="alert">
+          Could not refresh analysis status.{' '}
+          <button onClick={refresh}>Retry</button>
+        </p>
+      )}
+      {queued && (
+        <p role="status">
+          Chapter analysis queued. <a href="/?view=analyses">View analyses</a>
+        </p>
+      )}
+      {filtered.map((item) => {
+        const key = item.id + ':' + item.revision
+        const selected = checked[key] ?? []
+        const video = available?.get(item.id)
+        const allowed =
+          video && video.mode !== 'local-only' && history && !failed
+        return (
+          <article className="setting" key={item.id}>
+            <h3>{item.name}</h3>
+            <small>
+              {item.status} · {item.stage || `${item.chapters.length} chapters`}
+              {item.profile && ` · ${item.profile}`}
+            </small>
+            {item.error && <p role="alert">{item.error}</p>}
+            {missing(item) && (
+              <p className="notice">
+                Source unavailable or changed. Cached chapters are still
+                readable.
+              </p>
+            )}
+            {item.review && (
+              <p className="notice">
+                Rescan ready for review. Your edits are unchanged.
+              </p>
+            )}
+            <div className="row">
+              {(actions[item.status] ?? []).map((action) => (
+                <button
+                  className="chip"
+                  key={action}
+                  onClick={() => control([item], action)}
+                >
+                  {action}
+                </button>
+              ))}
+              {!!item.revision && (
+                <button onClick={() => setEditing(item)}>Edit chapters</button>
+              )}
+              {!!item.revision &&
+                !missing(item) &&
+                !active.includes(item.status) && (
+                  <button onClick={() => setPreview(item)}>Reindex</button>
+                )}
+            </div>
+            {video?.mode === 'local-only' && (
+              <small>Local only · Analysis disabled</small>
+            )}
+            {allowed && item.chapters.length > 0 && (
+              <div className="row chapter-selection">
+                <button
+                  className="dark"
+                  disabled={!selected.length}
+                  onClick={() => review(item, selected)}
+                >
+                  Analyze selected ({selected.length})
+                </button>
+                <button
+                  disabled={!selected.length}
+                  onClick={() => setChecked({ ...checked, [key]: [] })}
+                >
+                  Clear selection
+                </button>
+              </div>
+            )}
+            {item.chapters.map((chapter, i) => {
+              if (!matches(item.name) && !matches(chapter.title)) return null
+              const id = item.id + ':' + chapter.startMs
+              const end = item.chapters[i + 1]?.startMs ?? item.durationMs
+              const result = history?.get(id + ':' + end)
+              const done = result?.status === 'done'
+              const busy = result && activeAnalysis.includes(result.status)
+              return (
+                <div key={id}>
+                  <button
+                    className="chapter-link"
+                    disabled={missing(item)}
+                    onClick={() => setPlaying(playing === id ? '' : id)}
+                  >
+                    {chapter.image && (
+                      <img
+                        alt=""
+                        loading="lazy"
+                        src={`${endpoint}/${item.id}/image/${chapter.startMs}?v=${item.revision}`}
+                      />
+                    )}
+                    <span>
+                      <strong>{chapter.title}</strong>
+                      <br />
+                      <small>
+                        ▶ {stamp(chapter.startMs)} – {stamp(end)} ·{' '}
+                        {chapter.origin === 'Card'
+                          ? 'Card · check OCR'
+                          : chapter.origin}
+                      </small>
+                    </span>
+                  </button>
+                  <div className="row chapter-actions">
+                    {result && (
+                      <a href="/?view=analyses">
+                        {analysisLabels[result.status]}
+                      </a>
+                    )}
+                    {result?.drafts.map((d) => (
+                      <a key={d.id} href={url({ view: '', guide: d.id })}>
+                        {d.name}
+                      </a>
+                    ))}
+                    {done && !result?.drafts.length && (
+                      <small>No drafts found</small>
+                    )}
+                    {allowed &&
+                      !busy &&
+                      (end - chapter.startMs < 10000 ? (
+                        <small>Under 10 seconds · Too short to analyze</small>
+                      ) : (
+                        <>
+                          {!done && (
+                            <label className="row">
+                              <input
+                                type="checkbox"
+                                aria-label={'Select ' + chapter.title}
+                                checked={selected.includes(chapter.startMs)}
+                                onChange={(e) =>
+                                  setChecked({
+                                    ...checked,
+                                    [key]: e.target.checked
+                                      ? [...selected, chapter.startMs]
+                                      : selected.filter(
+                                          (s) => s !== chapter.startMs,
+                                        ),
+                                  })
+                                }
+                              />
+                              Select
+                            </label>
+                          )}
+                          <button
+                            className="chip"
+                            onClick={() =>
+                              review(item, [chapter.startMs], done)
+                            }
+                          >
+                            {done ? 'Analyze again' : 'Analyze chapter'}
+                          </button>
+                        </>
+                      ))}
+                  </div>
+                  {playing === id && (
+                    <VideoPreview
+                      videoId={item.id}
+                      startMs={chapter.startMs}
+                      controls
+                      playsInline
+                      autoPlay
+                    />
+                  )}
+                </div>
+              )
+            })}
+          </article>
+        )
+      })}
+      {selection && (
+        <ChapterAnalysis
+          selection={selection}
+          name={available!.get(selection.videoId)!.name}
+          close={() => setSelection(undefined)}
+          queued={() => {
+            const key = selection.videoId + ':' + selection.revision
+            setChecked({
+              ...checked,
+              [key]: (checked[key] ?? []).filter(
+                (s) => !selection.starts.includes(s),
+              ),
+            })
+            setSelection(undefined)
+            setQueued(true)
+            refresh()
+          }}
+        />
+      )}
+      {preview && (
+        <IndexPreview
+          videos={[preview]}
+          reindex
+          close={() => setPreview(undefined)}
+        />
+      )}
+    </>
+  )
+}
