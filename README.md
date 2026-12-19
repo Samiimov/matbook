@@ -57,6 +57,13 @@ Restore only into a new installation, before its first `./matbook up`. The dump 
 
 ## Using Matbook
 
+**Local chapter indexing.** In **Videos**, choose **Index video**, **Index folder** (including subfolders) or **Index entire library**. Confirm the list. Existing indexes are skipped unless you choose to reindex. This runs locally, including for local-only videos. It does not transcribe, call Codex, mark videos analyzed or modify the originals. Rebuild the app and worker images to include English Tesseract. If OCR is missing, check the candidate times manually.
+
+- **Chapters** shows queue progress, pause/resume/cancel/retry and cached chapter thumbnails. Search by title, video or folder. Select a chapter to play it at its start. If your browser can only play the audio or cannot decode the video, the worker creates a local H.264/AAC preview up to 480p. The first request can take several minutes; later requests reuse the copy. The separate `previews` volume has a 20 GiB budget and evicts older copies first. The originals are still used for extraction and analysis. Pause and cancel take effect at processing checkpoints; resuming an interrupted video restarts that video, not the completed ones.
+- **Edit chapters** lets you rename, split, merge or adjust starts in `minutes:seconds` (for example `63:15.5`). Ends follow the next start. Videos without detected chapters can be split manually. OCR is approximate. **Reindex** keeps the saved list until you compare and save the proposed changes. A moved or changed file needs a new index.
+- **Teach a detection profile** lets you pause at a representative title card or false match and save the example under a name. Choose that profile in a later queue preview to reuse the layout on a video or series. Choose Automatic to ignore saved profiles. Changes to a profile do not alter previously queued scans.
+- The database holds indexes, example signatures and thumbnails. They are included in database backups. This is Basic indexing only; technique analysis remains a separate action.
+
 **Library.** Start with **New technique**. Search with words and tags, for example `#halfgard #kneecut`, where aliases and case don't matter. Quick review shows one step at a time; Detailed study shows every step and instructor note. Edits create a new revision. An edited guide needs re-verification, and "personally tested" is tracked separately.
 
 **Versions and combined guides.** The same technique often appears in several videos or from several instructors. Drafts with the same name and top/bottom role are grouped automatically, and the library shows one card such as *"Knee Cut Pass · 3 versions"*.
@@ -70,6 +77,10 @@ Restore only into a new installation, before its first `./matbook up`. The dump 
 - **Group with another technique…** on any technique that isn't grouped yet lets you pick the matching technique yourself. Saving a technique in the editor also groups it with an exact name-and-role match, unless you removed it from that group before.
 
 **Stills and loops from a video.** In the editor, at a step, choose **Choose video**, pick a start, a 3–8 second loop and optionally a still offset, then **Extract locally** and **Attach to step**. The worker creates a JPEG and a muted MP4. Extraction never edits a saved guide, and identical ranges reuse earlier results.
+
+**Selective chapter analysis.** In **Chapters**, choose **Analyze chapter**, or check **Select** on multiple chapters in the same video and choose **Analyze selected** above the list. Review the exact times, estimated Codex calls and privacy disclosure. Optionally add an instructor and focus notes. **Confirm** queues only those sections; no intervening footage is included. Local-only and missing originals cannot be submitted. Without a runner, prepared sections wait.
+
+Chapters under 10 seconds are too short. Chapters over 20 minutes are split into equal-length parts, each analyzed and published independently. **Chapters** shows status and links to the resulting drafts; **Analyses** provides cancellation and retry controls. Completed parts are skipped unless you choose **Analyze again**, which keeps earlier drafts. History follows the original video and exact chapter boundaries, not the title. Changing boundaries does not delete earlier drafts.
 
 **AI drafts.** On **Videos**, choose **Analyze** on a folder (an instructional series, including subfolders) or on a single video. The confirmation lists the videos, their total length, roughly how many Codex calls it takes, and anything skipped: already analyzed, set to local only, already in another analysis, or longer than 6 hours. You can add an instructor and focus notes such as *"Only passing. Skip the intro talk."* Nothing is sent until you confirm.
 

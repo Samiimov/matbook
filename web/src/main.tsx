@@ -3,6 +3,7 @@ import { Library } from './Library'
 import { Editor } from './Editor'
 import { Reader } from './Reader'
 import { Videos } from './Videos'
+import { Chapters } from './Chapters'
 import { Analyses } from './Analyses'
 import { Duplicates } from './Duplicates'
 import { getGuide, request, type Guide } from './api'
@@ -31,6 +32,7 @@ function App() {
   }, [id])
   function content() {
     if (view === 'videos') return <Videos />
+    if (view === 'chapters') return <Chapters />
     if (view === 'analyses') return <Analyses />
     if (view === 'duplicates') return <Duplicates />
     if (error) return 'Guide unavailable.'
@@ -48,6 +50,7 @@ function App() {
           <div className="links">
             <a href="/">Techniques</a>
             <a href="/?view=videos">Videos</a>
+            <a href="/?view=chapters">Chapters</a>
             <a href="/?view=analyses">Analyses</a>
             <a href="/?view=duplicates">
               Duplicates

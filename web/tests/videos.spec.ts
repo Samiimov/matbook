@@ -1,5 +1,27 @@
 import { test, expect } from '@playwright/test'
 
+test('index actions have space below video search', async ({ page }) => {
+  await page.goto('/?view=videos')
+  for (const name of ['Index entire library', 'Index folder']) {
+    if (name === 'Index folder')
+      await page.getByTestId('folder').first().click()
+    const button = page.getByRole('button', { name, exact: true })
+    await expect(button).toBeVisible()
+    const search = await page.getByRole('searchbox').boundingBox()
+    const bounds = await button.boundingBox()
+    expect(bounds!.y - (search!.y + search!.height)).toBeGreaterThanOrEqual(8)
+  }
+})
+
+test('chapter search clears the Index videos button', async ({ page }) => {
+  await page.goto('/?view=chapters')
+  const button = await page
+    .getByRole('link', { name: 'Index videos' })
+    .boundingBox()
+  const search = await page.getByRole('searchbox').boundingBox()
+  expect(search!.y - (button!.y + button!.height)).toBeGreaterThanOrEqual(8)
+})
+
 test('browse videos by folder', async ({ page }) => {
   await page.goto('/?view=videos')
   const folders = page.getByTestId('folder')

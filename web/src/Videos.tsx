@@ -11,6 +11,8 @@ import {
   stillCount,
   url,
 } from './api'
+import { IndexPreview } from './Chapters'
+import { VideoPreview } from './VideoPreview'
 
 const modes = Object.keys(modeLabels) as Mode[]
 
@@ -71,6 +73,7 @@ export function Videos() {
   const [error, setError] = useState('')
   const [analyzing, setAnalyzing] = useState<Video>()
   const [target, setTarget] = useState<string>()
+  const [indexing, setIndexing] = useState<Video[]>()
   const [folder, setFolder] = useState(currentFolder)
   const [query, setQuery] = useState('')
 
@@ -188,6 +191,20 @@ export function Videos() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          {!words && (
+            <button
+              className="chip index-scope"
+              onClick={() => setIndexing(below)}
+            >
+              {folder ? 'Index folder' : 'Index entire library'}
+            </button>
+          )}
+          {indexing && (
+            <IndexPreview
+              videos={indexing}
+              close={() => setIndexing(undefined)}
+            />
+          )}
           {folder && !words && (
             <button className="dark wide" onClick={() => setTarget(folder)}>
               Analyze this folder · {count(below.length, 'video')} ·{' '}
@@ -248,6 +265,9 @@ export function Videos() {
                   onClick={() => setAnalyzing(v)}
                 >
                   Analyze part…
+                </button>
+                <button className="chip" onClick={() => setIndexing([v])}>
+                  Index video
                 </button>
               </div>
             </article>
@@ -518,9 +538,9 @@ function Analyze({ video, close }: { video: Video; close: () => void }) {
         </button>
       </div>
       <h2>{video.name}</h2>
-      <video
+      <VideoPreview
         ref={player}
-        src={'/api/media/' + video.id}
+        videoId={video.id}
         controls
         muted
         playsInline

@@ -305,10 +305,10 @@ export function Analyses() {
     <>
       <h1>Analyses</h1>
       <p>
-        Start new analyses from <a href={url({ view: 'videos' })}>Videos</a>.
-        They run in Matbook's runner, one video at a time; drafts appear when
-        each video is finished. Similar techniques are collected under{' '}
-        <a href={url({ view: 'duplicates' })}>Duplicates</a>.
+        Start new analyses from <a href={url({ view: 'videos' })}>Videos</a> or{' '}
+        <a href={url({ view: 'chapters' })}>Chapters</a>. Drafts appear when
+        each video or selected section is finished. Similar techniques are
+        collected under <a href={url({ view: 'duplicates' })}>Duplicates</a>.
       </p>
       {error && <p role="alert">{error}</p>}
       {jobs?.map((job) => (

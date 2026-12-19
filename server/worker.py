@@ -10,9 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from . import db, media
-
-# No network inputs, manifests, external data references or automatic demuxer selection.
-FORMATS = {".mp4": "mov", ".mov": "mov", ".webm": "matroska", ".mkv": "matroska"}
+from .cards import FORMATS
 
 
 def duration(path: Path) -> float:
@@ -381,11 +379,16 @@ def advance_one(database, root, output) -> bool:
 
 
 def work_one(database, root, output) -> bool:
+    from .indexing import index_one
+    from .previews import preview_one
+
     return (
         run_one(database, root, output)
+        or preview_one(database, root, output)
         or prepare_one(database, root, output)
         or publish_one(database, root, output)
         or advance_one(database, root, output)
+        or index_one(database, root)
     )
 
 

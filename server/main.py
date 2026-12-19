@@ -12,12 +12,15 @@ from psycopg.rows import dict_row
 
 from . import (
     analysis,
+    chapter_analysis,
     combine_guides,
     db,
     editing,
     grouping,
+    indexing,
     library,
     media,
+    previews,
     privacy,
     requests,
     runner_api,
@@ -76,8 +79,11 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     app.state.media_root = media.ROOT
     app.state.output = media.OUTPUT
     app.include_router(media.router)
+    app.include_router(previews.router)
+    app.include_router(indexing.router)
     app.include_router(privacy.router)
     app.include_router(analysis.router)
+    app.include_router(chapter_analysis.router)
     app.include_router(requests.router)
     app.state.runner_token = runner_token()
     origin = public_origin()

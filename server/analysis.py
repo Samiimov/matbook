@@ -455,6 +455,24 @@ def cancel(key: UUID, conn: Database):
 
 @router.post("/{key}/retry", dependencies=[Depends(same_origin)])
 def retry(key: UUID, conn: Database):
+    # Serialize chapter retries with confirmation. An older failed part must not
+    # be reactivated after it has already been resubmitted from Chapters.
+    chapter = conn.execute(
+        """SELECT c.video_id FROM chapter_indexes c JOIN analyses a
+        ON a.video_id=c.video_id WHERE a.id=%s AND a.chapter_start_ms IS NOT NULL
+        FOR UPDATE OF c""",
+        (key,),
+    ).fetchone()
+    if (
+        chapter
+        and conn.execute(
+            """SELECT 1 FROM analyses a JOIN analyses newer
+        USING(video_id,chapter_start_ms,chapter_end_ms,start_ms,end_ms)
+        WHERE a.id=%s AND newer.created_at>a.created_at""",
+            (key,),
+        ).fetchone()
+    ):
+        raise HTTPException(409, "A newer chapter analysis exists. Check Chapters.")
     conn.execute(
         """UPDATE analyses SET status='preparing', error=NULL, result=NULL,
                runner=NULL, lease_until=NULL

@@ -12,7 +12,7 @@ test('attach a local excerpt and retain it across canceled replacements', async 
     .getByLabel('Local video')
     .selectOption({ label: 'Series/Training.mp4' })
   await expect(page.locator('dialog video')).toBeVisible()
-  await page.getByLabel('Start (seconds)').fill('1')
+  await page.getByLabel('Start (seconds)').fill('1.9')
   await page.getByLabel('Loop length').selectOption('4')
   await page.getByRole('button', { name: 'Extract locally' }).click()
   await page
@@ -29,9 +29,38 @@ test('attach a local excerpt and retain it across canceled replacements', async 
   await expect
     .poll(() => image.evaluate((img) => (img as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0)
+  const playSource = page.getByRole('button', { name: /Play source/ })
+  await expect(playSource).toBeVisible()
   await expect(
-    page.getByRole('link', { name: /Training.mp4/ }),
-  ).toHaveAttribute('href', /original#t=1/)
+    page.getByRole('link', { name: 'Open original file' }),
+  ).toHaveAttribute('href', /original#t=1\.9$/)
+  // Simulate a browser that can decode only the original's audio track.
+  await page.evaluate(() => {
+    const width = Object.getOwnPropertyDescriptor(
+      HTMLVideoElement.prototype,
+      'videoWidth',
+    )!.get!
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', {
+      get(this: HTMLVideoElement) {
+        return this.currentSrc.includes('/api/media/') ? 0 : width.call(this)
+      },
+    })
+  })
+  await playSource.click()
+  const source = page.locator('video')
+  await expect(source).toHaveAttribute(
+    'src',
+    /\/api\/previews\/.+\/video#t=1\.9$/,
+    { timeout: 10000 },
+  )
+  await expect
+    .poll(() => source.evaluate((v) => v.videoWidth))
+    .toBeGreaterThan(0)
+  await expect
+    .poll(() => source.evaluate((v) => v.currentTime))
+    .toBeGreaterThanOrEqual(1.9)
+  await page.getByRole('button', { name: 'Close source' }).click()
+  await expect(image).toBeVisible()
   await page.route('**/api/excerpts/*', async (route) => {
     const response = await route.fetch()
     await route.fulfill({
@@ -41,6 +70,7 @@ test('attach a local excerpt and retain it across canceled replacements', async 
   })
   await page.reload()
   await expect(page.getByText('Original unavailable')).toBeVisible()
+  await expect(playSource).toHaveCount(0)
   await page.getByText('Play loop').click()
   await expect
     .poll(() =>

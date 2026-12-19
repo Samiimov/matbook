@@ -317,6 +317,43 @@ nav .links a {
 .setting {
   margin: 10px 0;
 }
+.index-scope {
+  margin-top: 10px;
+}
+.chapter-heading {
+  margin-bottom: 10px;
+}
+.chapter-heading p {
+  margin: 0;
+}
+.index-list {
+  max-height: 28vh;
+  overflow: auto;
+  padding-left: 20px;
+}
+.chapter-actions:not(:empty) {
+  padding: 0 0 12px;
+  border-bottom: 1px solid #cdd8cf;
+}
+.chapter-selection {
+  margin: 12px 0;
+}
+.chapter-link {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  padding: 10px 0;
+  gap: 12px;
+}
+.chapter-link img {
+  width: min(28%, 150px);
+  border-radius: 8px;
+}
+.chapter-editor summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 .setting h3 {
   margin: 0 0 6px;
   font-size: 17px;

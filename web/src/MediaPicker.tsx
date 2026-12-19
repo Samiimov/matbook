@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Excerpt, request } from './api'
+import { VideoPreview } from './VideoPreview'
 
 type Video = { id: string; name: string }
 type Props = { value?: string | null; onChange: (id: string | null) => void }
@@ -167,9 +168,10 @@ function Picker({
           </label>
           {videoId && !ready && (
             <>
-              <video
+              <VideoPreview
+                key={videoId}
                 ref={player}
-                src={'/api/media/' + videoId}
+                videoId={videoId}
                 controls
                 muted
                 playsInline
