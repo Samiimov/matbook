@@ -1,6 +1,6 @@
 """Instructionals: the parts of videos the owner chose, with their guides. No AI involved."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -385,3 +385,225 @@ def detach(key: UUID, technique: UUID, request: Request, conn: Database):
     )
     touch(conn, key)
     return detail(conn, request.app.state.media_root, key)
+
+
+# --- Flow chart -------------------------------------------------------------------------
+
+BoxKind = Literal["position", "situation", "technique"]
+ArrowKind = Literal["leads-to", "alternative", "counter", "prerequisite"]
+Label = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+Coordinate = Annotated[float, Field(ge=-100000, le=100000, allow_inf_nan=False)]
+ROW_GAP = 140
+BOX_FIELDS = """b.id, b.kind, b.label, b.technique_id AS "techniqueId", b.x, b.y, b.status,
+    b.evidence, CASE WHEN b.technique_id IS NULL THEN 'none'
+    WHEN t.id IS NULL THEN 'removed' ELSE 'linked' END AS guide"""
+BOX_FROM = "instructional_boxes b LEFT JOIN techniques t ON t.id=b.technique_id"
+ARROW_FIELDS = 'id, from_box AS "from", to_box AS "to", kind, label, status, evidence'
+
+
+class NewBox(BaseModel, extra="forbid"):
+    kind: BoxKind
+    label: Label
+    techniqueId: UUID | None = None
+    x: Coordinate | None = None
+    y: Coordinate | None = None
+
+
+class BoxChanges(BaseModel, extra="forbid"):
+    kind: BoxKind | None = None
+    label: Label | None = None
+    techniqueId: UUID | None = None
+    x: Coordinate | None = None
+    y: Coordinate | None = None
+
+
+class NewArrow(BaseModel, extra="forbid"):
+    from_: UUID = Field(alias="from")
+    to: UUID
+    kind: ArrowKind
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+
+
+class ArrowChanges(BaseModel, extra="forbid"):
+    kind: ArrowKind | None = None
+    label: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None
+    ) = None
+
+
+class Position(BaseModel, extra="forbid"):
+    id: UUID
+    x: Coordinate
+    y: Coordinate
+
+
+class Layout(BaseModel, extra="forbid"):
+    positions: list[Position] = Field(min_length=1, max_length=500)
+
+
+def chart_box(conn, key: UUID, box: UUID):
+    row = conn.execute(
+        f"SELECT {BOX_FIELDS} FROM {BOX_FROM} WHERE b.id=%s AND b.instructional_id=%s",
+        (box, key),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Unknown box")
+    return row
+
+
+def require_guide(conn, technique: UUID):
+    if not conn.execute(
+        "SELECT 1 FROM techniques WHERE id=%s", (technique,)
+    ).fetchone():
+        raise HTTPException(404, "Unknown guide")
+
+
+def chart_arrow(conn, key: UUID, arrow: UUID):
+    row = conn.execute(
+        f"SELECT {ARROW_FIELDS} FROM instructional_arrows WHERE id=%s AND instructional_id=%s",
+        (arrow, key),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Unknown arrow")
+    return row
+
+
+@router.get("/{key}/chart")
+def chart(key: UUID, conn: Database):
+    if not conn.execute("SELECT 1 FROM instructionals WHERE id=%s", (key,)).fetchone():
+        raise HTTPException(404, "Unknown instructional")
+    return {
+        "boxes": conn.execute(
+            f"SELECT {BOX_FIELDS} FROM {BOX_FROM} WHERE b.instructional_id=%s ORDER BY b.created_at, b.id",
+            (key,),
+        ).fetchall(),
+        "arrows": conn.execute(
+            f"SELECT {ARROW_FIELDS} FROM instructional_arrows WHERE instructional_id=%s ORDER BY created_at, id",
+            (key,),
+        ).fetchall(),
+    }
+
+
+@router.post("/{key}/chart/boxes", status_code=201, dependencies=write)
+def add_box(key: UUID, data: NewBox, conn: Database):
+    locked(conn, key)
+    if data.techniqueId:
+        if data.kind != "technique":
+            raise HTTPException(422, "Only a technique box can link a guide.")
+        require_guide(conn, data.techniqueId)
+    y = data.y
+    if y is None:
+        last = conn.execute(
+            "SELECT max(y) AS y FROM instructional_boxes WHERE instructional_id=%s",
+            (key,),
+        ).fetchone()["y"]
+        y = 0 if last is None else last + ROW_GAP
+    created = conn.execute(
+        """INSERT INTO instructional_boxes(instructional_id,kind,label,technique_id,x,y)
+        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (key, data.kind, data.label, data.techniqueId, data.x or 0, y),
+    ).fetchone()["id"]
+    touch(conn, key)
+    return chart_box(conn, key, created)
+
+
+@router.patch("/{key}/chart/boxes/{box}", dependencies=write)
+def edit_box(key: UUID, box: UUID, data: BoxChanges, conn: Database):
+    locked(conn, key)
+    current = chart_box(conn, key, box)
+    given = data.model_fields_set
+    kind = data.kind or current["kind"]
+    technique = data.techniqueId if "techniqueId" in given else current["techniqueId"]
+    if kind != "technique":
+        technique = None  # a link belongs only to technique boxes
+    elif technique and technique != current["techniqueId"]:
+        require_guide(conn, technique)
+    conn.execute(
+        """UPDATE instructional_boxes SET kind=%s, label=%s, technique_id=%s, x=%s, y=%s,
+        status=CASE WHEN status='suggested' THEN 'edited' ELSE status END WHERE id=%s""",
+        (
+            kind,
+            data.label or current["label"],
+            technique,
+            current["x"] if data.x is None else data.x,
+            current["y"] if data.y is None else data.y,
+            box,
+        ),
+    )
+    touch(conn, key)
+    return chart_box(conn, key, box)
+
+
+@router.delete("/{key}/chart/boxes/{box}", status_code=204, dependencies=write)
+def remove_box(key: UUID, box: UUID, conn: Database):
+    locked(conn, key)
+    chart_box(conn, key, box)
+    conn.execute("DELETE FROM instructional_boxes WHERE id=%s", (box,))
+    touch(conn, key)
+    return Response(status_code=204)
+
+
+@router.put("/{key}/chart/layout", status_code=204, dependencies=write)
+def save_layout(key: UUID, data: Layout, conn: Database):
+    locked(conn, key)
+    conn.cursor().executemany(
+        "UPDATE instructional_boxes SET x=%s, y=%s WHERE id=%s AND instructional_id=%s",
+        [(p.x, p.y, p.id, key) for p in data.positions],
+    )
+    return Response(status_code=204)
+
+
+def duplicate_arrow():
+    return HTTPException(
+        409, "These boxes are already joined by an arrow of that kind."
+    )
+
+
+@router.post("/{key}/chart/arrows", status_code=201, dependencies=write)
+def add_arrow(key: UUID, data: NewArrow, conn: Database):
+    locked(conn, key)
+    if data.from_ == data.to:
+        raise HTTPException(422, "An arrow needs two different boxes.")
+    chart_box(conn, key, data.from_)
+    chart_box(conn, key, data.to)
+    try:
+        created = conn.execute(
+            """INSERT INTO instructional_arrows(instructional_id,from_box,to_box,kind,label)
+            VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+            (key, data.from_, data.to, data.kind, data.label),
+        ).fetchone()["id"]
+    except UniqueViolation:
+        raise duplicate_arrow() from None
+    touch(conn, key)
+    return chart_arrow(conn, key, created)
+
+
+@router.patch("/{key}/chart/arrows/{arrow}", dependencies=write)
+def edit_arrow(key: UUID, arrow: UUID, data: ArrowChanges, conn: Database):
+    locked(conn, key)
+    current = chart_arrow(conn, key, arrow)
+    try:
+        conn.execute(
+            """UPDATE instructional_arrows SET kind=%s, label=%s,
+            status=CASE WHEN status='suggested' THEN 'edited' ELSE status END WHERE id=%s""",
+            (
+                data.kind or current["kind"],
+                current["label"] if data.label is None else data.label,
+                arrow,
+            ),
+        )
+    except UniqueViolation:
+        raise duplicate_arrow() from None
+    touch(conn, key)
+    return chart_arrow(conn, key, arrow)
+
+
+@router.delete("/{key}/chart/arrows/{arrow}", status_code=204, dependencies=write)
+def remove_arrow(key: UUID, arrow: UUID, conn: Database):
+    locked(conn, key)
+    chart_arrow(conn, key, arrow)
+    conn.execute("DELETE FROM instructional_arrows WHERE id=%s", (arrow,))
+    touch(conn, key)
+    return Response(status_code=204)

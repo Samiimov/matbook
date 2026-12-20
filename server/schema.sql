@@ -224,3 +224,31 @@ CREATE TABLE IF NOT EXISTS instructional_guides (
     origin text NOT NULL CHECK (origin IN ('auto', 'manual', 'detached')),
     PRIMARY KEY (instructional_id, technique_id)
 );
+
+-- The flow chart of an instructional: boxes (positions, situations, techniques) and arrows.
+-- technique_id has no foreign key on purpose: a deleted guide leaves a readable "guide removed" box.
+CREATE TABLE IF NOT EXISTS instructional_boxes (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    instructional_id uuid NOT NULL REFERENCES instructionals ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('position', 'situation', 'technique')),
+    label text NOT NULL,
+    technique_id uuid,
+    x double precision NOT NULL DEFAULT 0,
+    y double precision NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'accepted' CHECK (status IN ('suggested', 'accepted', 'edited')),
+    evidence jsonb NOT NULL DEFAULT '[]',
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS instructional_arrows (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    instructional_id uuid NOT NULL REFERENCES instructionals ON DELETE CASCADE,
+    from_box uuid NOT NULL REFERENCES instructional_boxes ON DELETE CASCADE,
+    to_box uuid NOT NULL REFERENCES instructional_boxes ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('leads-to', 'alternative', 'counter', 'prerequisite')),
+    label text NOT NULL DEFAULT '',
+    status text NOT NULL DEFAULT 'accepted' CHECK (status IN ('suggested', 'accepted', 'edited')),
+    evidence jsonb NOT NULL DEFAULT '[]',
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK (from_box <> to_box),
+    UNIQUE (from_box, to_box, kind)
+);
