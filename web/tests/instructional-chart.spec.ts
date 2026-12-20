@@ -274,6 +274,7 @@ test('everything works from the keyboard', async ({ page }) => {
   await page.getByLabel('Arrow label').focus()
   await page.keyboard.type('then')
   await page.keyboard.press('Enter')
+  await expect.poll(() => calls.length).toBe(2)
   expect(calls[1]).toMatch(/^POST \/arrows .*"label":"then"/)
 })
 
