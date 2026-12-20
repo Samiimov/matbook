@@ -55,6 +55,24 @@ gunzip -c backups/matbook-<time>.sql.gz | ./matbook compose exec -T db psql -q -
 
 Restore only into a new installation, before its first `./matbook up`. The dump recreates the tables.
 
+### Moving data between installations
+
+Your data lives in Docker volumes named after the Compose project (`matbook_data`, `matbook_excerpts`, and so on). A test instance under another project name, or a copy on another machine, has its own empty volumes. Using the same project name and never running `docker compose down -v` keeps your data. The rest of this section is for copying between two installations that already exist. Run `./matbook backup` on the target first.
+
+**A whole installation.** Restore a backup into a fresh installation as above.
+
+**Chapters only.** The chapter tables (`chapter_indexes`, `chapter_images` and `chapter_profiles`) are separate from your guides, so they can be copied on their own. Run this from the target installation's repository folder, with the source's database container name in place of `<source-db-container>` (`docker ps` lists it):
+
+```sh
+docker exec <source-db-container> pg_dump -U postgres -d matbook --data-only \
+  -t chapter_indexes -t chapter_images -t chapter_profiles \
+  | ./matbook compose exec -T db psql -q --single-transaction -v ON_ERROR_STOP=1 -U postgres -d matbook
+```
+
+This works only while the target has no chapters. If the same video is already indexed there, the load stops with a duplicate-key error and changes nothing. Chapters belong to a particular video file. If the target's library has a different or moved file, its chapters show as **Source unavailable**.
+
+**AI drafts.** There is no command for this. Drafts share tables with your guides and point at their loops and stills by ID, so a plain dump can collide with existing data or leave guides without media. To move some, copy in one transaction the techniques, their revisions, the excerpts they use and the chapter analysis records, then copy the matching files from the `excerpts` volume. Group the new drafts afterwards and check that every step's loop and still exist. Rehearse on a restored backup first. Re-running the analysis on the target costs Codex usage but is simpler and cannot affect existing guides.
+
 ## Using Matbook
 
 **Local chapter indexing.** In **Videos**, choose **Index video**, **Index folder** (including subfolders) or **Index entire library**. Confirm the list. Existing indexes are skipped unless you choose to reindex. This runs locally, including for local-only videos. It does not transcribe, call Codex, mark videos analyzed or modify the originals. Rebuild the app and worker images to include English Tesseract. If OCR is missing, check the candidate times manually.
