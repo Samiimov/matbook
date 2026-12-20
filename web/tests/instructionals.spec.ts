@@ -313,3 +313,59 @@ test('attach a guide by searching and show empty and error states', async ({
   await page.getByRole('link', { name: 'All instructionals' }).click()
   await expect(page).toHaveURL(/view=instructionals$/)
 })
+
+const technique = {
+  id: 'g-a',
+  name: 'Knee shield pass',
+  position: 'Half Guard',
+  role: 'top',
+  tags: [],
+  status: 'verified',
+  tested: false,
+  revision: 1,
+  steps: [{ cue: 'Win the underhook', detail: '', citations: [] }],
+  sources: [],
+}
+
+test('a guide says which instructionals it comes from', async ({ page }) => {
+  await page.route('**/api/techniques/g-a', (r) =>
+    r.fulfill({ json: technique }),
+  )
+  await page.route('**/api/instructionals/by-guide/g-a', (r) =>
+    r.fulfill({
+      json: [
+        { id: 'ins-1', name: 'Camping Origins' },
+        { id: 'ins-2', name: 'Pressure passing' },
+      ],
+    }),
+  )
+  await page.goto('/?guide=g-a')
+  const from = page.getByTestId('from')
+  await expect(from).toContainText('From:')
+  await expect(from.getByRole('link')).toHaveText([
+    'Camping Origins',
+    'Pressure passing',
+  ])
+  await expect(from.getByRole('link').first()).toHaveAttribute(
+    'href',
+    /view=instructionals&instructional=ins-1/,
+  )
+})
+
+for (const [label, answer] of [
+  ['no instructionals', { json: [] }],
+  ['a failed lookup', { status: 500, json: {} }],
+] as const)
+  test(`a guide shows no "From" line for ${label}`, async ({ page }) => {
+    await page.route('**/api/techniques/g-a', (r) =>
+      r.fulfill({ json: technique }),
+    )
+    await page.route('**/api/instructionals/by-guide/g-a', (r) =>
+      r.fulfill(answer),
+    )
+    await page.goto('/?guide=g-a')
+    await expect(
+      page.getByRole('heading', { name: 'Knee shield pass' }),
+    ).toBeVisible()
+    await expect(page.getByTestId('from')).toHaveCount(0)
+  })

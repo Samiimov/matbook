@@ -103,6 +103,38 @@ function Media({ step, index }: { step: Step; index: number }) {
   )
 }
 
+/** The instructionals this guide belongs to. Silent when there are none or the lookup fails. */
+function From({ id }: { id: string }) {
+  const [found, setFound] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    request<{ id: string; name: string }[]>(
+      '/api/instructionals/by-guide/' + id,
+    )
+      .then(setFound)
+      .catch(() => setFound([]))
+  }, [id])
+  if (!found.length) return null
+  return (
+    <p data-testid="from">
+      <small>From: </small>
+      {found.map((i, n) => (
+        <span key={i.id}>
+          {n > 0 && ', '}
+          <a
+            href={url({
+              view: 'instructionals',
+              instructional: i.id,
+              guide: '',
+            })}
+          >
+            {i.name}
+          </a>
+        </span>
+      ))}
+    </p>
+  )
+}
+
 function time(ms: number) {
   return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
 }
@@ -164,6 +196,7 @@ export function Reader({
       <h1>{g.name}</h1>
       <small data-testid="status">{labels[g.status]}</small> ·{' '}
       <small>{g.tags.map((t) => '#' + t).join(' ')}</small>
+      <From id={g.id} />
       {g.groupId ? (
         <GroupPanel guide={g} />
       ) : (

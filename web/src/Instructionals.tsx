@@ -225,6 +225,7 @@ function Page({ id }: { id: string }) {
       <h1>{data.name}</h1>
       {error && <p role="alert">{error}</p>}
       <form
+        className="instructional-details"
         onSubmit={(e) => {
           e.preventDefault()
           change('PATCH', '', form)
