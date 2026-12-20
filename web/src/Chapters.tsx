@@ -15,6 +15,7 @@ import {
 } from './ChapterAnalysis'
 
 import { VideoPreview } from './VideoPreview'
+import { InstructionalDialog, type NewPart } from './InstructionalDialog'
 
 const endpoint = '/api/indexing'
 type Chapter = {
@@ -411,6 +412,9 @@ export function Chapters() {
   const [checked, setChecked] = useState<Record<string, number[]>>({})
   const [selection, setSelection] = useState<Selection>()
   const [queued, setQueued] = useState(false)
+  // Chapters picked for an instructional, by video, across every card.
+  const [picked, setPicked] = useState<Record<string, number[]>>({})
+  const [building, setBuilding] = useState<NewPart[]>()
   function review(item: Entry, starts: number[], again = false) {
     const video = available?.get(item.id)
     if (video)
@@ -493,6 +497,28 @@ export function Chapters() {
     (item) => matches(item.name) || item.chapters.some((c) => matches(c.title)),
   )
   const folders = folderOptions(list)
+  // Parts follow the video and the time, so a chapter list that has since changed drops out here.
+  const pickedParts: NewPart[] = list
+    .flatMap((item) =>
+      (picked[item.id] ?? []).flatMap((startMs) => {
+        const i = item.chapters.findIndex((c) => c.startMs === startMs)
+        if (i < 0) return []
+        return [
+          {
+            videoId: item.id,
+            name: item.name,
+            title: item.chapters[i].title,
+            startMs,
+            endMs: item.chapters[i + 1]?.startMs ?? item.durationMs,
+          },
+        ]
+      }),
+    )
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true }) ||
+        a.startMs - b.startMs,
+    )
   // Searching shows matching chapters without changing what you collapsed.
   const expanded = (item: Entry) => open.has(item.id) || !!term
   function setAll(ids: string[], value: boolean) {
@@ -563,6 +589,22 @@ export function Chapters() {
         <small>
           Showing {filtered.length} of {list.length} videos
         </small>
+      </div>
+      <div className="row instructional-bar">
+        <strong>
+          {pickedParts.length} chapter{pickedParts.length === 1 ? '' : 's'}{' '}
+          selected
+        </strong>
+        <button
+          className="dark"
+          disabled={!pickedParts.length}
+          onClick={() => setBuilding(pickedParts)}
+        >
+          Create instructional
+        </button>
+        <button disabled={!pickedParts.length} onClick={() => setPicked({})}>
+          Clear all
+        </button>
       </div>
       <div className="row">
         {['Pause', 'Resume', 'Cancel', 'Retry'].map((action) => {
@@ -735,6 +777,27 @@ export function Chapters() {
                             {d.name}
                           </a>
                         ))}
+                        {!missing(item) && (
+                          <label className="row">
+                            <input
+                              type="checkbox"
+                              aria-label={`Add ${chapter.title} to instructional`}
+                              checked={(picked[item.id] ?? []).includes(
+                                chapter.startMs,
+                              )}
+                              onChange={(e) => {
+                                const now = picked[item.id] ?? []
+                                setPicked({
+                                  ...picked,
+                                  [item.id]: e.target.checked
+                                    ? [...now, chapter.startMs]
+                                    : now.filter((s) => s !== chapter.startMs),
+                                })
+                              }}
+                            />
+                            Add to instructional
+                          </label>
+                        )}
                         {done && !result?.drafts.length && (
                           <small>No drafts found</small>
                         )}
@@ -794,6 +857,19 @@ export function Chapters() {
           </article>
         )
       })}
+      {building && (
+        <InstructionalDialog
+          parts={building}
+          close={() => setBuilding(undefined)}
+          done={(id) => {
+            location.href = url({
+              view: 'instructionals',
+              instructional: id,
+              folder: '',
+            })
+          }}
+        />
+      )}
       {selection && (
         <ChapterAnalysis
           selection={selection}
