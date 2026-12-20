@@ -13,6 +13,9 @@ test('index a video locally, split a chapter and find the correction', async ({
   await expect(preview).toContainText('Nothing leaves this computer')
   await preview.getByRole('button', { name: 'Queue 1 video' }).click()
   const item = page.getByRole('article').filter({ hasText: 'Course/Intro.mp4' })
+  await item
+    .getByRole('button', { name: 'Course/Intro.mp4', exact: true })
+    .click()
   await item.getByRole('button', { name: 'Edit chapters' }).click()
   await page.getByRole('button', { name: 'Split', exact: true }).first().click()
   await page.getByLabel('Title 2', { exact: true }).fill('Butterfly sweep')

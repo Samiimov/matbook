@@ -42,6 +42,31 @@ type Entry = {
 }
 type Profile = { name: string; version: number; count: number }
 const active = ['queued', 'running', 'paused']
+const OPEN_KEY = 'matbook.chapters.open'
+function savedOpen() {
+  try {
+    const value = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]')
+    return new Set<string>(Array.isArray(value) ? value : [])
+  } catch {
+    return new Set<string>()
+  }
+}
+const folderOf = (name: string) => name.split('/').slice(0, -1).join('/')
+const inside = (name: string, folder: string) =>
+  !folder || name.startsWith(folder + '/')
+function folderOptions(items: Entry[]) {
+  const counts = new Map<string, number>()
+  for (const item of items) {
+    const parts = folderOf(item.name).split('/').filter(Boolean)
+    for (let i = 1; i <= parts.length; i++) {
+      const path = parts.slice(0, i).join('/')
+      counts.set(path, (counts.get(path) ?? 0) + 1)
+    }
+  }
+  return [...counts]
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([path, count]) => ({ path, count }))
+}
 const actions: Record<string, string[]> = {
   queued: ['Pause', 'Cancel'],
   running: ['Pause', 'Cancel'],
@@ -403,6 +428,22 @@ export function Chapters() {
   const [editing, setEditing] = useState<Entry>()
   const [preview, setPreview] = useState<Entry>()
   const [playing, setPlaying] = useState('')
+  const [open, setOpen] = useState(savedOpen)
+  const [folder, setFolder] = useState(
+    () => new URLSearchParams(location.search).get('folder') ?? '',
+  )
+  function remember(next: Set<string>) {
+    setOpen(next)
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify([...next]))
+    } catch {
+      // Private browsing: the choice just lasts until the page is closed.
+    }
+  }
+  function chooseFolder(path: string) {
+    setFolder(path)
+    window.history.replaceState(null, '', url({ folder: path }))
+  }
   async function load() {
     try {
       setItems(await request<Entry[]>(endpoint))
@@ -447,9 +488,18 @@ export function Chapters() {
   const list = items ?? []
   const term = query.trim().toLowerCase()
   const matches = (text: string) => text.toLowerCase().includes(term)
-  const filtered = list.filter(
+  const inFolder = list.filter((item) => inside(item.name, folder))
+  const filtered = inFolder.filter(
     (item) => matches(item.name) || item.chapters.some((c) => matches(c.title)),
   )
+  const folders = folderOptions(list)
+  // Searching shows matching chapters without changing what you collapsed.
+  const expanded = (item: Entry) => open.has(item.id) || !!term
+  function setAll(ids: string[], value: boolean) {
+    const next = new Set(open)
+    for (const id of ids) value ? next.add(id) : next.delete(id)
+    remember(next)
+  }
   return (
     <>
       <h1>Chapters</h1>
@@ -470,6 +520,50 @@ export function Chapters() {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      <div className="row chapter-filter">
+        <label>
+          Folder
+          <select value={folder} onChange={(e) => chooseFolder(e.target.value)}>
+            <option value="">All folders ({list.length})</option>
+            {folder && !folders.some((f) => f.path === folder) && (
+              <option value={folder}>{folder} (0)</option>
+            )}
+            {folders.map(({ path, count }) => (
+              <option key={path} value={path}>
+                {'\u00a0\u00a0'.repeat(path.split('/').length - 1)}
+                {path.split('/').pop()} ({count})
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="chip"
+          disabled={!filtered.length}
+          onClick={() =>
+            setAll(
+              filtered.map((i) => i.id),
+              true,
+            )
+          }
+        >
+          Expand all
+        </button>
+        <button
+          className="chip"
+          disabled={!filtered.length}
+          onClick={() =>
+            setAll(
+              filtered.map((i) => i.id),
+              false,
+            )
+          }
+        >
+          Collapse all
+        </button>
+        <small>
+          Showing {filtered.length} of {list.length} videos
+        </small>
+      </div>
       <div className="row">
         {['Pause', 'Resume', 'Cancel', 'Retry'].map((action) => {
           const group = filtered.filter((item) =>
@@ -498,7 +592,9 @@ export function Chapters() {
         <p>
           {term
             ? 'No matching chapters.'
-            : 'Choose a video or folder in Videos to build a local index.'}
+            : folder
+              ? 'No videos in this folder.'
+              : 'Choose a video or folder in Videos to build a local index.'}
         </p>
       )}
       {failed && (
@@ -520,7 +616,20 @@ export function Chapters() {
           video && video.mode !== 'local-only' && history && !failed
         return (
           <article className="setting" key={item.id}>
-            <h3>{item.name}</h3>
+            <h3>
+              <button
+                className="collapse"
+                aria-expanded={expanded(item)}
+                aria-controls={'chapters-' + item.id}
+                disabled={!!term}
+                onClick={() => setAll([item.id], !open.has(item.id))}
+              >
+                <span aria-hidden="true">
+                  {expanded(item) ? '\u25be' : '\u25b8'}
+                </span>{' '}
+                {item.name}
+              </button>
+            </h3>
             <small>
               {item.status} · {item.stage || `${item.chapters.length} chapters`}
               {item.profile && ` · ${item.profile}`}
@@ -547,130 +656,141 @@ export function Chapters() {
                   {action}
                 </button>
               ))}
-              {!!item.revision && (
-                <button onClick={() => setEditing(item)}>Edit chapters</button>
-              )}
-              {!!item.revision &&
-                !missing(item) &&
-                !active.includes(item.status) && (
-                  <button onClick={() => setPreview(item)}>Reindex</button>
-                )}
             </div>
-            {video?.mode === 'local-only' && (
-              <small>Local only · Analysis disabled</small>
-            )}
-            {allowed && item.chapters.length > 0 && (
-              <div className="row chapter-selection">
-                <button
-                  className="dark"
-                  disabled={!selected.length}
-                  onClick={() => review(item, selected)}
-                >
-                  Analyze selected ({selected.length})
-                </button>
-                <button
-                  disabled={!selected.length}
-                  onClick={() => setChecked({ ...checked, [key]: [] })}
-                >
-                  Clear selection
-                </button>
+            {expanded(item) && (
+              <div id={'chapters-' + item.id}>
+                <div className="row">
+                  {!!item.revision && (
+                    <button onClick={() => setEditing(item)}>
+                      Edit chapters
+                    </button>
+                  )}
+                  {!!item.revision &&
+                    !missing(item) &&
+                    !active.includes(item.status) && (
+                      <button onClick={() => setPreview(item)}>Reindex</button>
+                    )}
+                </div>
+                {video?.mode === 'local-only' && (
+                  <small>Local only · Analysis disabled</small>
+                )}
+                {allowed && item.chapters.length > 0 && (
+                  <div className="row chapter-selection">
+                    <button
+                      className="dark"
+                      disabled={!selected.length}
+                      onClick={() => review(item, selected)}
+                    >
+                      Analyze selected ({selected.length})
+                    </button>
+                    <button
+                      disabled={!selected.length}
+                      onClick={() => setChecked({ ...checked, [key]: [] })}
+                    >
+                      Clear selection
+                    </button>
+                  </div>
+                )}
+                {item.chapters.map((chapter, i) => {
+                  if (!matches(item.name) && !matches(chapter.title))
+                    return null
+                  const id = item.id + ':' + chapter.startMs
+                  const end = item.chapters[i + 1]?.startMs ?? item.durationMs
+                  const result = history?.get(id + ':' + end)
+                  const done = result?.status === 'done'
+                  const busy = result && activeAnalysis.includes(result.status)
+                  return (
+                    <div key={id}>
+                      <button
+                        className="chapter-link"
+                        disabled={missing(item)}
+                        onClick={() => setPlaying(playing === id ? '' : id)}
+                      >
+                        {chapter.image && (
+                          <img
+                            alt=""
+                            loading="lazy"
+                            src={`${endpoint}/${item.id}/image/${chapter.startMs}?v=${item.revision}`}
+                          />
+                        )}
+                        <span>
+                          <strong>{chapter.title}</strong>
+                          <br />
+                          <small>
+                            ▶ {stamp(chapter.startMs)} – {stamp(end)} ·{' '}
+                            {chapter.origin === 'Card'
+                              ? 'Card · check OCR'
+                              : chapter.origin}
+                          </small>
+                        </span>
+                      </button>
+                      <div className="row chapter-actions">
+                        {result && (
+                          <a href="/?view=analyses">
+                            {analysisLabels[result.status]}
+                          </a>
+                        )}
+                        {result?.drafts.map((d) => (
+                          <a key={d.id} href={url({ view: '', guide: d.id })}>
+                            {d.name}
+                          </a>
+                        ))}
+                        {done && !result?.drafts.length && (
+                          <small>No drafts found</small>
+                        )}
+                        {allowed &&
+                          !busy &&
+                          (end - chapter.startMs < 10000 ? (
+                            <small>
+                              Under 10 seconds · Too short to analyze
+                            </small>
+                          ) : (
+                            <>
+                              {!done && (
+                                <label className="row">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={'Select ' + chapter.title}
+                                    checked={selected.includes(chapter.startMs)}
+                                    onChange={(e) =>
+                                      setChecked({
+                                        ...checked,
+                                        [key]: e.target.checked
+                                          ? [...selected, chapter.startMs]
+                                          : selected.filter(
+                                              (s) => s !== chapter.startMs,
+                                            ),
+                                      })
+                                    }
+                                  />
+                                  Select
+                                </label>
+                              )}
+                              <button
+                                className="chip"
+                                onClick={() =>
+                                  review(item, [chapter.startMs], done)
+                                }
+                              >
+                                {done ? 'Analyze again' : 'Analyze chapter'}
+                              </button>
+                            </>
+                          ))}
+                      </div>
+                      {playing === id && (
+                        <VideoPreview
+                          videoId={item.id}
+                          startMs={chapter.startMs}
+                          controls
+                          playsInline
+                          autoPlay
+                        />
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             )}
-            {item.chapters.map((chapter, i) => {
-              if (!matches(item.name) && !matches(chapter.title)) return null
-              const id = item.id + ':' + chapter.startMs
-              const end = item.chapters[i + 1]?.startMs ?? item.durationMs
-              const result = history?.get(id + ':' + end)
-              const done = result?.status === 'done'
-              const busy = result && activeAnalysis.includes(result.status)
-              return (
-                <div key={id}>
-                  <button
-                    className="chapter-link"
-                    disabled={missing(item)}
-                    onClick={() => setPlaying(playing === id ? '' : id)}
-                  >
-                    {chapter.image && (
-                      <img
-                        alt=""
-                        loading="lazy"
-                        src={`${endpoint}/${item.id}/image/${chapter.startMs}?v=${item.revision}`}
-                      />
-                    )}
-                    <span>
-                      <strong>{chapter.title}</strong>
-                      <br />
-                      <small>
-                        ▶ {stamp(chapter.startMs)} – {stamp(end)} ·{' '}
-                        {chapter.origin === 'Card'
-                          ? 'Card · check OCR'
-                          : chapter.origin}
-                      </small>
-                    </span>
-                  </button>
-                  <div className="row chapter-actions">
-                    {result && (
-                      <a href="/?view=analyses">
-                        {analysisLabels[result.status]}
-                      </a>
-                    )}
-                    {result?.drafts.map((d) => (
-                      <a key={d.id} href={url({ view: '', guide: d.id })}>
-                        {d.name}
-                      </a>
-                    ))}
-                    {done && !result?.drafts.length && (
-                      <small>No drafts found</small>
-                    )}
-                    {allowed &&
-                      !busy &&
-                      (end - chapter.startMs < 10000 ? (
-                        <small>Under 10 seconds · Too short to analyze</small>
-                      ) : (
-                        <>
-                          {!done && (
-                            <label className="row">
-                              <input
-                                type="checkbox"
-                                aria-label={'Select ' + chapter.title}
-                                checked={selected.includes(chapter.startMs)}
-                                onChange={(e) =>
-                                  setChecked({
-                                    ...checked,
-                                    [key]: e.target.checked
-                                      ? [...selected, chapter.startMs]
-                                      : selected.filter(
-                                          (s) => s !== chapter.startMs,
-                                        ),
-                                  })
-                                }
-                              />
-                              Select
-                            </label>
-                          )}
-                          <button
-                            className="chip"
-                            onClick={() =>
-                              review(item, [chapter.startMs], done)
-                            }
-                          >
-                            {done ? 'Analyze again' : 'Analyze chapter'}
-                          </button>
-                        </>
-                      ))}
-                  </div>
-                  {playing === id && (
-                    <VideoPreview
-                      videoId={item.id}
-                      startMs={chapter.startMs}
-                      controls
-                      playsInline
-                      autoPlay
-                    />
-                  )}
-                </div>
-              )
-            })}
           </article>
         )
       })}
