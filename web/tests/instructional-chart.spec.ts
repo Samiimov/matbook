@@ -424,6 +424,7 @@ test('dragging a box saves only its position', async ({ page }) => {
 })
 
 test('connect two boxes by dragging between their dots', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }) // every box is on screen
   const { boxes, arrows } = sample()
   const calls = await fakeChart(page, boxes, arrows)
   await reveal(page)
@@ -523,4 +524,118 @@ test('an empty chart shows no canvas', async ({ page }) => {
   await fakeChart(page)
   await expect(page.locator('.flow-canvas')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Tidy layout' })).toHaveCount(0)
+})
+
+const guide = {
+  id: 'g-a',
+  name: 'Knee shield pass',
+  position: 'Half Guard',
+  role: 'top',
+  tags: [],
+  status: 'verified',
+  tested: false,
+  revision: 1,
+  steps: [{ cue: 'Win the underhook', detail: '', citations: [] }],
+  sources: [],
+}
+async function guidePage(page: Page, query: string) {
+  await page.route('**/api/techniques/g-a', (r) => r.fulfill({ json: guide }))
+  await page.route('**/api/instructionals/by-guide/g-a', (r) =>
+    r.fulfill({ json: [] }),
+  )
+  await page.goto('/?guide=g-a' + query)
+  await expect(
+    page.getByRole('heading', { name: 'Knee shield pass' }),
+  ).toBeVisible()
+}
+
+test('a guide opened from the chart offers a way back', async ({ page }) => {
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await page.route('**/api/techniques/g-a', (r) => r.fulfill({ json: guide }))
+  await page.route('**/api/instructionals/by-guide/g-a', (r) =>
+    r.fulfill({ json: [] }),
+  )
+  await page
+    .getByTestId('box')
+    .filter({ hasText: 'Knee shield pass' })
+    .getByRole('link', { name: 'Open guide' })
+    .click()
+  await expect(
+    page.getByRole('heading', { name: 'Knee shield pass' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: '← Back to chart' }).click()
+  await expect(page).toHaveURL(/view=instructionals&instructional=ins-1#chart$/)
+  await expect(page.getByRole('heading', { name: 'Flow chart' })).toBeVisible()
+})
+
+test('the back link appears only for a sensible chart parameter', async ({
+  page,
+}) => {
+  await guidePage(page, '')
+  await expect(page.getByRole('link', { name: '← Back to chart' })).toHaveCount(
+    0,
+  )
+  await page.goto('/?guide=g-a&chart=' + encodeURIComponent('x"><script>/'))
+  await expect(
+    page.getByRole('heading', { name: 'Knee shield pass' }),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: '← Back to chart' })).toHaveCount(
+    0,
+  )
+  await page.goto('/?guide=g-a&chart=ins-1')
+  await expect(
+    page.getByRole('link', { name: '← Back to chart' }),
+  ).toHaveAttribute('href', '/?view=instructionals&instructional=ins-1#chart')
+})
+
+const zoomOf = async (page: Page) =>
+  Number(
+    /scale\(([\d.]+)\)/.exec(
+      (await page.locator('.react-flow__viewport').getAttribute('style')) ?? '',
+    )?.[1],
+  )
+
+test('on a phone the chart starts readable at its first box', async ({
+  page,
+}) => {
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  expect(await zoomOf(page)).toBeGreaterThanOrEqual(0.7)
+  const canvas = (await page.locator('.flow-canvas').boundingBox())!
+  const first = (await node(page, 'b1').boundingBox())!
+  expect(first.x).toBeGreaterThanOrEqual(canvas.x)
+  expect(first.x - canvas.x).toBeLessThan(60)
+  // The last box lies off to the right, reached by panning sideways.
+  const last = (await node(page, 'b4').boundingBox())!
+  expect(last.x).toBeGreaterThan(canvas.x + canvas.width)
+})
+
+test('on a wide screen the whole chart fits', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  const canvas = (await page.locator('.flow-canvas').boundingBox())!
+  for (const id of ['b1', 'b2', 'b3', 'b4']) {
+    const at = (await node(page, id).boundingBox())!
+    expect(at.x).toBeGreaterThanOrEqual(canvas.x)
+    expect(at.x + at.width).toBeLessThanOrEqual(canvas.x + canvas.width + 1)
+  }
+})
+
+test('the zoom buttons are visible and sized for touch', async ({ page }) => {
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' })
+  const size = (await zoomIn.boundingBox())!
+  expect(size.width).toBeGreaterThanOrEqual(24)
+  expect(size.height).toBeGreaterThanOrEqual(24)
+  expect(
+    await zoomIn
+      .locator('svg')
+      .evaluate((e) => e.getBoundingClientRect().width),
+  ).toBeGreaterThan(6)
 })

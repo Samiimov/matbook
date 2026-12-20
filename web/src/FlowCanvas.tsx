@@ -56,6 +56,11 @@ function BoxView({ data }: NodeProps<BoxNode>) {
 }
 const nodeTypes = { box: BoxView }
 
+// On a phone the chart starts at a readable size at its first box and is panned sideways.
+const PHONE_ZOOM = 0.8
+const MARGIN = 16
+const onPhone = () => window.matchMedia('(max-width: 680px)').matches
+
 const toNodes = (chart: Chart, instructional: string): BoxNode[] =>
   chart.boxes.map((box) => ({
     id: box.id,
@@ -93,6 +98,9 @@ export default function FlowCanvas({
     toNodes(chart, instructional),
   )
   const [view, setView] = useState<ReactFlowInstance<BoxNode, Edge>>()
+  const [phone] = useState(onPhone)
+  const left = Math.min(0, ...chart.boxes.map((b) => b.x))
+  const top = Math.min(0, ...chart.boxes.map((b) => b.y))
   useEffect(
     () => setNodes(toNodes(chart, instructional)),
     [chart, instructional, setNodes],
@@ -100,7 +108,14 @@ export default function FlowCanvas({
   async function tidy() {
     const positions = layout(chart.boxes, chart.arrows)
     if (await act('PUT', '/layout', { positions }))
-      setTimeout(() => view?.fitView({ duration: 200 }), 60)
+      setTimeout(() => {
+        if (phone)
+          view?.setViewport(
+            { x: MARGIN, y: MARGIN, zoom: PHONE_ZOOM },
+            { duration: 200 },
+          )
+        else view?.fitView({ duration: 200 })
+      }, 60)
   }
   return (
     <div>
@@ -133,7 +148,15 @@ export default function FlowCanvas({
           preventScrolling={false}
           minZoom={0.2}
           maxZoom={1.5}
-          fitView
+          {...(phone
+            ? {
+                defaultViewport: {
+                  x: MARGIN - left * PHONE_ZOOM,
+                  y: MARGIN - top * PHONE_ZOOM,
+                  zoom: PHONE_ZOOM,
+                },
+              }
+            : { fitView: true, fitViewOptions: { maxZoom: 1 } })}
         >
           <Background />
           <Controls showInteractive={false} />

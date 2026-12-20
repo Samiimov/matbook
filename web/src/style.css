@@ -735,3 +735,16 @@ nav .links .count {
     height: 420px;
   }
 }
+/* The app's general button style would otherwise squash the library's zoom buttons. */
+.react-flow__controls button {
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  border-radius: 0;
+  background: #fff;
+}
+.react-flow__controls button svg {
+  width: 14px;
+  height: 14px;
+  fill: #173b33;
+}
