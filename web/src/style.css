@@ -673,3 +673,65 @@ nav .links .count {
 #chart select {
   max-width: 100%;
 }
+.flow-canvas {
+  height: 520px;
+  width: 100%;
+  border: 1px solid #cdd8cf;
+  border-radius: 12px;
+  background: #fbfaf6;
+  overflow: hidden;
+}
+.flow-box {
+  width: 220px;
+  padding: 10px 12px;
+  background: #fff;
+  border: 2px solid #173b33;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.flow-box .flow-label {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  max-height: 9em;
+  overflow: hidden;
+}
+.flow-box small {
+  display: block;
+  color: #4b6b62;
+}
+.flow-box a {
+  font-size: 13px;
+}
+.box-position {
+  border-radius: 999px;
+  background: #d5f996;
+  text-align: center;
+}
+.box-situation {
+  border-style: dashed;
+  border-radius: 18px 4px 18px 4px;
+  background: #fff4dc;
+}
+.react-flow__edge.arrow-leads-to path {
+  stroke: #173b33;
+  stroke-width: 2;
+}
+.react-flow__edge.arrow-alternative path {
+  stroke: #286858;
+  stroke-width: 2;
+  stroke-dasharray: 8 5;
+}
+.react-flow__edge.arrow-counter path {
+  stroke: #a3392b;
+  stroke-width: 3;
+}
+.react-flow__edge.arrow-prerequisite path {
+  stroke: #6b6b6b;
+  stroke-width: 2;
+  stroke-dasharray: 2 5;
+}
+@media (max-width: 680px) {
+  .flow-canvas {
+    height: 420px;
+  }
+}

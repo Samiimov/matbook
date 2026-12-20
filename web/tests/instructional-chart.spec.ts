@@ -329,3 +329,198 @@ test('a broken chart reply shows an error and keeps the page working', async ({
     page.getByRole('heading', { name: 'Camping Origins' }),
   ).toBeVisible()
 })
+
+const sample = () => {
+  const boxes = [
+    box('b1', 'Half Guard', { x: 0, y: 0 }),
+    box('b2', 'High knee shield', { kind: 'situation', x: 0, y: 0 }),
+    box('b3', 'Knee shield pass', {
+      kind: 'technique',
+      techniqueId: 'g-a',
+      guide: 'linked',
+      x: 0,
+      y: 0,
+    }),
+    box('b4', 'Old technique', {
+      kind: 'technique',
+      techniqueId: 'g-gone',
+      guide: 'removed',
+      x: 0,
+      y: 0,
+    }),
+  ]
+  const arrows: Arrow[] = [
+    ['a1', 'b1', 'b2', 'leads-to', 'if'],
+    ['a2', 'b2', 'b3', 'alternative', ''],
+    ['a3', 'b1', 'b4', 'counter', 'else'],
+  ].map(([id, from, to, kind, label]) => ({
+    id,
+    from,
+    to,
+    kind,
+    label,
+    status: 'accepted',
+    evidence: [],
+  }))
+  // Spread them out so they do not sit on top of each other.
+  boxes.forEach((b, i) => {
+    b.x = i * 320
+    b.y = (i % 2) * 160
+  })
+  return { boxes, arrows }
+}
+/** Mouse events only reach what is on screen, so bring the canvas into view first. */
+const reveal = async (page: Page) => {
+  await page.locator('.react-flow__node').first().waitFor()
+  await page.locator('.flow-canvas').scrollIntoViewIfNeeded()
+  await page.waitForTimeout(500) // let the first fit-to-view settle
+}
+const node = (page: Page, id: string) =>
+  page.locator(`.react-flow__node[data-id="${id}"]`)
+
+test('the canvas shows boxes and arrows', async ({ page }) => {
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await expect(page.locator('.react-flow__node')).toHaveCount(4)
+  await expect(node(page, 'b1').locator('.flow-box')).toHaveClass(
+    /box-position/,
+  )
+  await expect(node(page, 'b2').locator('.flow-box')).toHaveClass(
+    /box-situation/,
+  )
+  await expect(node(page, 'b3').locator('.flow-box')).toHaveClass(
+    /box-technique/,
+  )
+  await expect(node(page, 'b4')).toContainText('Guide removed')
+  await expect(
+    node(page, 'b3').getByRole('link', { name: 'Open guide' }),
+  ).toHaveAttribute('href', '/?guide=g-a&chart=ins-1')
+  for (const kind of ['leads-to', 'alternative', 'counter'])
+    await expect(page.locator(`.react-flow__edge.arrow-${kind}`)).toHaveCount(1)
+  const edgeText = page.locator('.react-flow__edge-text')
+  await expect(edgeText.filter({ hasText: /^if$/ })).toHaveCount(1)
+  await expect(edgeText.filter({ hasText: /^Alternative$/ })).toHaveCount(1)
+  await expect(edgeText.filter({ hasText: /^else$/ })).toHaveCount(1)
+})
+
+test('dragging a box saves only its position', async ({ page }) => {
+  const { boxes, arrows } = sample()
+  const calls = await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  const at = (await node(page, 'b1').boundingBox())!
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(at.x + at.width / 2 + 60, at.y + at.height / 2 + 90, {
+    steps: 8,
+  })
+  await page.mouse.up()
+  await expect.poll(() => calls.length).toBe(1)
+  const [method, path, json] = calls[0].split(/ (.+?) (.*)/s).filter(Boolean)
+  expect([method, path]).toEqual(['PUT', '/layout'])
+  const [moved] = JSON.parse(json).positions
+  expect(moved.id).toBe('b1')
+  expect(Number.isFinite(moved.x) && Number.isFinite(moved.y)).toBe(true)
+  expect(moved.x !== 0 || moved.y !== 0).toBe(true)
+})
+
+test('connect two boxes by dragging between their dots', async ({ page }) => {
+  const { boxes, arrows } = sample()
+  const calls = await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  const from = (await node(page, 'b3').locator('.source').boundingBox())!
+  const to = (await node(page, 'b1').locator('.target').boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+    steps: 10,
+  })
+  await page.mouse.up()
+  await expect.poll(() => calls.length).toBe(1)
+  expect(calls[0]).toBe(
+    'POST /arrows {"from":"b3","to":"b1","kind":"leads-to","label":""}',
+  )
+  // Letting go on empty canvas creates nothing.
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y + 260, { steps: 6 })
+  await page.mouse.up()
+  expect(calls).toHaveLength(1)
+})
+
+test('tidy layout moves targets to the right of their sources', async ({
+  page,
+}) => {
+  const { boxes, arrows } = sample()
+  const calls = await fakeChart(page, boxes, arrows)
+  await page.getByRole('button', { name: 'Tidy layout' }).click()
+  await expect.poll(() => calls.length).toBe(1)
+  expect(calls[0]).toMatch(/^PUT \/layout /)
+  const spots = new Map<string, { x: number; y: number }>(
+    JSON.parse(calls[0].slice('PUT /layout '.length)).positions.map(
+      (p: { id: string; x: number; y: number }) => [p.id, p],
+    ),
+  )
+  expect(spots.size).toBe(4)
+  for (const a of arrows)
+    expect(spots.get(a.to)!.x).toBeGreaterThan(spots.get(a.from)!.x)
+  expect(new Set([...spots.values()].map((p) => `${p.x},${p.y}`)).size).toBe(4)
+})
+
+test('the canvas fits and pans on a phone', async ({ page }) => {
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  const canvas = page.locator('.flow-canvas')
+  await reveal(page)
+  const size = (await canvas.boundingBox())!
+  expect(size.width).toBeLessThanOrEqual(375)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+  const view = page.locator('.react-flow__viewport')
+  const before = await view.getAttribute('style')
+  await page.mouse.move(size.x + 60, size.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(size.x + 200, size.y + 20, { steps: 6 })
+  await page.mouse.up()
+  expect(await view.getAttribute('style')).not.toBe(before)
+  const zoomed = await view.getAttribute('style')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await expect.poll(() => view.getAttribute('style')).not.toBe(zoomed)
+})
+
+test('the canvas loads only when a chart is opened', async ({ page }) => {
+  const chunks: string[] = []
+  page.on('request', (r) => {
+    if (/FlowCanvas/.test(r.url())) chunks.push(r.url())
+  })
+  await page.route('**/api/indexing', (r) => r.fulfill({ json: [] }))
+  await page.route('**/api/videos', (r) => r.fulfill({ json: [] }))
+  await page.route('**/api/chapter-analyses', (r) => r.fulfill({ json: [] }))
+  await page.goto('/?view=chapters')
+  await expect(page.getByRole('heading', { name: 'Chapters' })).toBeVisible()
+  expect(chunks).toEqual([])
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await expect(page.locator('.react-flow__node')).toHaveCount(4)
+  expect(chunks.length).toBeGreaterThan(0)
+})
+
+test('long labels stay inside their boxes', async ({ page }) => {
+  const long = '压力过腿系统'.repeat(25)
+  const english =
+    'Opponent frames with the far arm while recovering the knee shield '.repeat(
+      2,
+    )
+  await fakeChart(page, [box('b1', long), box('b2', english, { x: 400 })], [])
+  await expect(page.locator('.react-flow__node')).toHaveCount(2)
+  for (const text of await page.locator('.flow-box .flow-label').all())
+    expect(await text.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(
+      true,
+    )
+})
+
+test('an empty chart shows no canvas', async ({ page }) => {
+  await fakeChart(page)
+  await expect(page.locator('.flow-canvas')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Tidy layout' })).toHaveCount(0)
+})

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useId, useState, type ReactNode } from 'react'
 import { url } from './api'
 import {
   boxLabels,
@@ -12,6 +12,8 @@ import {
   type ChartActions,
 } from './chart'
 
+// The diagram library is large, so it loads only when a chart with boxes is opened.
+const FlowCanvas = lazy(() => import('./FlowCanvas'))
 type Guide = { id: string; name: string }
 /** A labelled dropdown whose accessible name is only its label, not its options. */
 function Choice({
@@ -314,6 +316,11 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
       <h2>Flow chart</h2>
       {error && <p role="alert">{error}</p>}
       {!chart && !error && <p>Loading…</p>}
+      {chart && !!boxes.length && (
+        <Suspense fallback={<p>Loading chart…</p>}>
+          <FlowCanvas chart={chart} act={act} instructional={id} />
+        </Suspense>
+      )}
       {chart && (
         <div data-testid="outline">
           {!boxes.length && (
