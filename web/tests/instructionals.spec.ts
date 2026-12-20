@@ -369,3 +369,33 @@ for (const [label, answer] of [
     ).toBeVisible()
     await expect(page.getByTestId('from')).toHaveCount(0)
   })
+
+test('rename a part', async ({ page }) => {
+  const calls: string[] = []
+  await page.route('**/api/instructionals/ins-1/parts/part-1', (r) => {
+    calls.push(`${r.request().method()} ${r.request().postData()}`)
+    return r.fulfill({ json: detail() })
+  })
+  await page.route('**/api/instructionals/ins-1', (r) =>
+    r.fulfill({ json: detail() }),
+  )
+  await page.goto('/?view=instructionals&instructional=ins-1')
+  const first = page.getByTestId('part').first()
+  await first.getByRole('button', { name: 'Rename' }).click()
+  const field = first.getByLabel('Part title')
+  await expect(field).toHaveValue('Part 1')
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+  await field.fill('Pressure passing')
+  await first.getByRole('button', { name: 'Cancel' }).click()
+  expect(calls).toEqual([])
+  await expect(first.getByLabel('Part title')).toHaveCount(0)
+  await first.getByRole('button', { name: 'Rename' }).click()
+  await first.getByLabel('Part title').fill('  Pressure passing  ')
+  await first.getByRole('button', { name: 'Save title' }).click()
+  await expect.poll(() => calls).toEqual(['PATCH {"title":"Pressure passing"}'])
+  await first.getByRole('button', { name: 'Rename' }).click()
+  await first.getByLabel('Part title').fill('   ')
+  await expect(first.getByRole('button', { name: 'Save title' })).toBeDisabled()
+})

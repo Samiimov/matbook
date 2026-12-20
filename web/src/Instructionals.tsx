@@ -167,6 +167,8 @@ function Page({ id }: { id: string }) {
   const [form, setForm] = useState({ name: '', instructor: '', summary: '' })
   const [playing, setPlaying] = useState('')
   const [confirming, setConfirming] = useState(false)
+  // The part being renamed and its draft title.
+  const [renaming, setRenaming] = useState<{ id: string; title: string }>()
   function show(next: Detail) {
     setData(next)
     setForm({
@@ -265,7 +267,35 @@ function Page({ id }: { id: string }) {
           <div className="chapter-link">
             {part.available && <Thumbnail part={part} />}
             <span>
-              <strong>{part.title}</strong>
+              {renaming?.id === part.id ? (
+                <span className="row">
+                  <label>
+                    Part title
+                    <input
+                      maxLength={500}
+                      value={renaming.title}
+                      onChange={(e) =>
+                        setRenaming({ id: part.id, title: e.target.value })
+                      }
+                    />
+                  </label>
+                  <button
+                    className="dark"
+                    disabled={!renaming.title.trim()}
+                    onClick={async () => {
+                      await change('PATCH', `/parts/${part.id}`, {
+                        title: renaming.title.trim(),
+                      })
+                      setRenaming(undefined)
+                    }}
+                  >
+                    Save title
+                  </button>
+                  <button onClick={() => setRenaming(undefined)}>Cancel</button>
+                </span>
+              ) : (
+                <strong>{part.title}</strong>
+              )}
               <br />
               <small>
                 {part.name} · {clock(part.startMs)} – {clock(part.endMs)}
@@ -296,6 +326,12 @@ function Page({ id }: { id: string }) {
                 Unavailable: the video was moved or changed.
               </small>
             )}
+            <button
+              className="chip"
+              onClick={() => setRenaming({ id: part.id, title: part.title })}
+            >
+              Rename
+            </button>
             <button
               className="chip"
               onClick={() => change('DELETE', `/parts/${part.id}`)}
