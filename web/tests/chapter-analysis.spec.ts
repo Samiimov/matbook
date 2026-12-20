@@ -70,6 +70,9 @@ test('review nonadjacent chapters before sending and reopen a draft', async ({
     })
   })
   await page.goto('/?view=chapters')
+  await page
+    .getByRole('button', { name: 'Course/Passes.mp4', exact: true })
+    .click()
   await expect(page.getByText(/under 10 seconds/i)).toBeVisible()
   await expect(
     page.getByRole('link', { name: 'Keep the frame' }),

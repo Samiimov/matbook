@@ -630,3 +630,29 @@ nav .links .count {
   font-size: 12px;
   text-align: center;
 }
+.collapse {
+  background: none;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.collapse:disabled {
+  opacity: 1;
+}
+.chapter-filter {
+  margin: 10px 0;
+}
+.chapter-filter label {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.chapter-filter select {
+  flex: 1;
+  width: auto;
+  padding: 10px 12px;
+}
