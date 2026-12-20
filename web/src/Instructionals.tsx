@@ -10,6 +10,7 @@ import {
   type Card,
 } from './api'
 import { VideoPreview } from './VideoPreview'
+import { ChartEditor } from './ChartEditor'
 
 const endpoint = '/api/instructionals'
 type Summary = {
@@ -374,6 +375,7 @@ function Page({ id }: { id: string }) {
         </article>
       ))}
       <Attach id={id} saved={show} />
+      <ChartEditor id={id} guides={data.guides} />
       <h2>Delete</h2>
       {confirming ? (
         <div className="row">

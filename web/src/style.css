@@ -662,3 +662,14 @@ nav .links .count {
 .instructional-details {
   margin: 0;
 }
+.chart-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.chart-text {
+  overflow-wrap: anywhere;
+}
+#chart select {
+  max-width: 100%;
+}
