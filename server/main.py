@@ -18,6 +18,7 @@ from . import (
     editing,
     grouping,
     indexing,
+    instructionals,
     library,
     media,
     previews,
@@ -81,6 +82,7 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     app.include_router(media.router)
     app.include_router(previews.router)
     app.include_router(indexing.router)
+    app.include_router(instructionals.router)
     app.include_router(privacy.router)
     app.include_router(analysis.router)
     app.include_router(chapter_analysis.router)

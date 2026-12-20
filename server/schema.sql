@@ -195,3 +195,32 @@ CREATE TABLE IF NOT EXISTS chapter_profiles (
     version integer NOT NULL DEFAULT 1,
     examples jsonb NOT NULL DEFAULT '[]'
 );
+
+-- Instructionals group the parts of videos the owner chose, with the guides made from them.
+CREATE TABLE IF NOT EXISTS instructionals (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    instructor text NOT NULL DEFAULT '',
+    summary text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- Parts follow the video file and the time, never a chapter row, so re-indexing cannot break them.
+CREATE TABLE IF NOT EXISTS instructional_parts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    instructional_id uuid NOT NULL REFERENCES instructionals ON DELETE CASCADE,
+    video_id text NOT NULL,
+    name text NOT NULL,
+    title text NOT NULL,
+    start_ms bigint NOT NULL,
+    end_ms bigint NOT NULL,
+    position integer NOT NULL,
+    UNIQUE (instructional_id, video_id, start_ms, end_ms)
+);
+CREATE TABLE IF NOT EXISTS instructional_guides (
+    instructional_id uuid NOT NULL REFERENCES instructionals ON DELETE CASCADE,
+    technique_id uuid NOT NULL REFERENCES techniques ON DELETE CASCADE,
+    part_id uuid REFERENCES instructional_parts ON DELETE SET NULL,
+    origin text NOT NULL CHECK (origin IN ('auto', 'manual', 'detached')),
+    PRIMARY KEY (instructional_id, technique_id)
+);
