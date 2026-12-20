@@ -118,3 +118,198 @@ test('selection can be cleared and fits a phone', async ({ page }) => {
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375)
 })
+
+const part = (n: number, extra: object = {}) => ({
+  id: `part-${n}`,
+  videoId: String(n).repeat(64),
+  name: `Camping Origins/Vol ${n}.mp4`,
+  title: `Part ${n}`,
+  startMs: 30000 * n,
+  endMs: 30000 * n + 60000,
+  position: n,
+  available: true,
+  analysis: 'none',
+  ...extra,
+})
+const guide = (id: string, name: string, extra: object = {}) => ({
+  id,
+  name,
+  position: 'Half Guard',
+  role: 'top',
+  status: 'ai-generated',
+  partId: 'part-1',
+  partTitle: 'Part 1',
+  origin: 'auto',
+  startMs: 1000,
+  ...extra,
+})
+const detail = () => ({
+  id: 'ins-1',
+  name: 'Camping Origins',
+  instructor: 'Roger',
+  summary: 'The pressure system',
+  parts: [
+    part(1, { analysis: 'done' }),
+    part(2, { analysis: 'active' }),
+    part(3, { available: false }),
+  ],
+  guides: [
+    guide('g-a', 'Knee shield pass'),
+    guide('g-b', 'Over-one-leg entry'),
+  ],
+})
+
+test('instructionals list opens a detail', async ({ page }) => {
+  await page.route('**/api/instructionals', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: 'ins-1',
+          name: 'Camping Origins',
+          instructor: 'Roger',
+          parts: 3,
+          guides: 2,
+        },
+      ],
+    }),
+  )
+  await page.route('**/api/instructionals/ins-1', (r) =>
+    r.fulfill({ json: detail() }),
+  )
+  await page.goto('/?view=instructionals')
+  const card = page.getByRole('article').filter({ hasText: 'Camping Origins' })
+  await expect(card).toContainText('Roger')
+  await expect(card).toContainText('3 parts')
+  await expect(card).toContainText('2 guides')
+  await card.getByRole('link', { name: 'Camping Origins' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Camping Origins' }),
+  ).toBeVisible()
+})
+
+test('detail shows parts, plays at the start and lists guides in order', async ({
+  page,
+}) => {
+  await page.route('**/api/instructionals/ins-1', (r) =>
+    r.fulfill({ json: detail() }),
+  )
+  await page.route('**/api/media/**', () => undefined) // never answers
+  const pixel = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await page.route('**/api/indexing/1111*/image/30000', (r) =>
+    r.fulfill({ contentType: 'image/png', body: pixel }),
+  )
+  await page.goto('/?view=instructionals&instructional=ins-1')
+  const parts = page.getByTestId('part')
+  await expect(parts).toHaveCount(3)
+  await expect(parts.nth(0)).toContainText('Part 1')
+  await expect(parts.nth(0)).toContainText('0:30 – 1:30')
+  await expect(parts.nth(0)).toContainText('Analyzed')
+  await expect(parts.nth(1)).toContainText('Analyzing')
+  await expect(parts.nth(2)).toContainText('Unavailable')
+  await expect(parts.nth(2).getByRole('button', { name: 'Play' })).toHaveCount(
+    0,
+  )
+  await expect(parts.nth(0).locator('img')).toHaveAttribute(
+    'src',
+    `/api/indexing/${'1'.repeat(64)}/image/30000`,
+  )
+  await expect(parts.nth(1).locator('img')).toHaveCount(0) // a missing picture is hidden
+  await parts.nth(0).getByRole('button', { name: 'Play' }).click()
+  await expect(parts.nth(0).locator('video')).toHaveAttribute('src', /#t=30$/)
+  const guides = page.getByTestId('guide')
+  await expect(guides).toHaveText([/Knee shield pass/, /Over-one-leg entry/])
+  await expect(
+    guides.nth(0).getByRole('link', { name: 'Knee shield pass' }),
+  ).toHaveAttribute('href', /guide=g-a/)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+})
+
+test('edit details, remove a part, detach a guide and delete', async ({
+  page,
+}) => {
+  const calls: string[] = []
+  await page.route('**/api/instructionals/ins-1**', (r) => {
+    const req = r.request()
+    if (req.method() !== 'GET')
+      calls.push(
+        `${req.method()} ${new URL(req.url()).pathname} ${req.postData() ?? ''}`.trim(),
+      )
+    if (req.method() === 'DELETE' && req.url().endsWith('ins-1'))
+      return r.fulfill({ status: 204 })
+    return r.fulfill({ json: detail() })
+  })
+  await page.route('**/api/instructionals', (r) => r.fulfill({ json: [] }))
+  await page.goto('/?view=instructionals&instructional=ins-1')
+  await page.getByLabel('Name').fill('New name')
+  await page.getByLabel('Summary').fill('Short')
+  await page.getByRole('button', { name: 'Save details' }).click()
+  await expect.poll(() => calls.length).toBe(1)
+  expect(calls[0]).toBe(
+    'PATCH /api/instructionals/ins-1 {"name":"New name","instructor":"Roger","summary":"Short"}',
+  )
+  await page
+    .getByTestId('part')
+    .nth(0)
+    .getByRole('button', { name: 'Remove part' })
+    .click()
+  await page
+    .getByTestId('guide')
+    .nth(1)
+    .getByRole('button', { name: 'Detach' })
+    .click()
+  await expect.poll(() => calls.length).toBe(3)
+  expect(calls[1]).toBe('DELETE /api/instructionals/ins-1/parts/part-1')
+  expect(calls[2]).toBe('DELETE /api/instructionals/ins-1/guides/g-b')
+  await page.getByRole('button', { name: 'Delete instructional' }).click()
+  await expect(page.getByText(/guides and videos are kept/i)).toBeVisible()
+  await page.getByRole('button', { name: 'Keep' }).click()
+  expect(calls).toHaveLength(3)
+  await page.getByRole('button', { name: 'Delete instructional' }).click()
+  await page.getByRole('button', { name: 'Confirm delete' }).click()
+  await expect(page).toHaveURL(/view=instructionals$/)
+  expect(calls[3]).toBe('DELETE /api/instructionals/ins-1')
+})
+
+test('attach a guide by searching and show empty and error states', async ({
+  page,
+}) => {
+  const put: string[] = []
+  await page.route('**/api/instructionals/ins-1/guides/g-new', (r) => {
+    put.push(r.request().method())
+    return r.fulfill({ json: detail() })
+  })
+  await page.route('**/api/instructionals/ins-1', (r) =>
+    r.fulfill({ json: { ...detail(), guides: [] } }),
+  )
+  await page.route('**/api/techniques?**', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: 'g-new',
+          name: 'Backstep',
+          position: 'Half Guard',
+          role: 'top',
+          status: 'verified',
+          tags: [],
+        },
+      ],
+    }),
+  )
+  await page.goto('/?view=instructionals&instructional=ins-1')
+  await expect(page.getByText('No guides attached yet')).toBeVisible()
+  await page.getByLabel('Find a guide to attach').fill('back')
+  await page.getByRole('button', { name: 'Attach Backstep' }).click()
+  await expect.poll(() => put).toEqual(['PUT'])
+  await page.route('**/api/instructionals/missing', (r) =>
+    r.fulfill({ status: 404, json: {} }),
+  )
+  await page.goto('/?view=instructionals&instructional=missing')
+  await expect(page.getByRole('alert')).toContainText('could not be loaded')
+  await page.getByRole('link', { name: 'All instructionals' }).click()
+  await expect(page).toHaveURL(/view=instructionals$/)
+})
