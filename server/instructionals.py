@@ -133,14 +133,84 @@ def analysis_state(conn, part) -> str:
     return "active" if states & set(analysis.ACTIVE) else "none"
 
 
+def sync_guides(conn, key: UUID | None = None) -> int:
+    """Attach guides made by an analysis that lies inside a part. Returns how many were added.
+
+    Existing rows are never changed, so a guide the owner detached stays detached. Whole-video
+    runs have no time range and are attached by hand.
+    """
+    return conn.execute(
+        """INSERT INTO instructional_guides(instructional_id,technique_id,part_id,origin)
+        SELECT DISTINCT ON (p.instructional_id, d.technique_id)
+            p.instructional_id, d.technique_id, p.id, 'auto'
+        FROM instructional_parts p
+        JOIN analyses a ON a.video_id=p.video_id AND a.kind='section'
+            AND a.start_ms>=p.start_ms AND a.end_ms<=p.end_ms
+        CROSS JOIN LATERAL unnest(a.drafts) AS d(technique_id)
+        JOIN techniques t ON t.id=d.technique_id
+        WHERE (%s::uuid IS NULL OR p.instructional_id=%s::uuid)
+        ORDER BY p.instructional_id, d.technique_id, p.position
+        ON CONFLICT DO NOTHING""",
+        (key, key),
+    ).rowcount
+
+
+def first_citation(draft) -> int | None:
+    for step in draft.get("steps", []):
+        for citation in step.get("citations", []):
+            return citation["startMs"]
+    return None
+
+
 def guides_for(conn, key: UUID) -> list:
-    return []  # Filled in with guide membership.
+    rows = conn.execute(
+        """SELECT g.technique_id, g.part_id, g.origin, p.title AS part_title,
+            p.position AS part_position, t.status, r.draft,
+            (SELECT min(a.start_ms) FROM analyses a WHERE g.technique_id = ANY(a.drafts)) AS made_at
+        FROM instructional_guides g
+        JOIN techniques t ON t.id=g.technique_id
+        JOIN revisions r ON r.technique_id=t.id AND r.revision=t.revision
+        LEFT JOIN instructional_parts p ON p.id=g.part_id
+        WHERE g.instructional_id=%s AND g.origin<>'detached'""",
+        (key,),
+    ).fetchall()
+    guides = []
+    for row in rows:
+        draft = row["draft"]
+        cited = first_citation(draft)
+        guides.append(
+            {
+                "id": row["technique_id"],
+                "name": draft["name"],
+                "position": draft["position"],
+                "role": draft["role"],
+                "status": row["status"],
+                "partId": row["part_id"],
+                "partTitle": row["part_title"],
+                "origin": row["origin"],
+                "startMs": cited if cited is not None else row["made_at"],
+                "_order": (
+                    row["part_position"] if row["part_id"] else float("inf"),
+                    cited
+                    if cited is not None
+                    else row["made_at"]
+                    if row["made_at"] is not None
+                    else float("inf"),
+                    draft["name"].casefold(),
+                ),
+            }
+        )
+    guides.sort(key=lambda g: g["_order"])
+    for guide in guides:
+        del guide["_order"]
+    return guides
 
 
 def detail(conn, root, key: UUID):
     row = conn.execute("SELECT * FROM instructionals WHERE id=%s", (key,)).fetchone()
     if not row:
         raise HTTPException(404, "Unknown instructional")
+    sync_guides(conn, key)
     sources = media.catalog(root)
     parts = conn.execute(
         "SELECT * FROM instructional_parts WHERE instructional_id=%s ORDER BY position",
@@ -184,12 +254,24 @@ def create(data: NewInstructional, request: Request, conn: Database):
 
 @router.get("")
 def listing(conn: Database):
+    sync_guides(conn)
     return conn.execute(
         """SELECT i.id, i.name, i.instructor, i.updated_at AS "updatedAt",
         (SELECT count(*) FROM instructional_parts p WHERE p.instructional_id=i.id)::int AS parts,
         (SELECT count(*) FROM instructional_guides g WHERE g.instructional_id=i.id
             AND g.origin<>'detached')::int AS guides
         FROM instructionals i ORDER BY i.updated_at DESC, i.name"""
+    ).fetchall()
+
+
+@router.get("/by-guide/{technique}")
+def by_guide(technique: UUID, conn: Database):
+    sync_guides(conn)
+    return conn.execute(
+        """SELECT i.id, i.name FROM instructional_guides g
+        JOIN instructionals i ON i.id=g.instructional_id
+        WHERE g.technique_id=%s AND g.origin<>'detached' ORDER BY i.name""",
+        (technique,),
     ).fetchall()
 
 
@@ -267,6 +349,39 @@ def drop(key: UUID, part: UUID, request: Request, conn: Database):
         raise HTTPException(404, "Unknown part")
     if total == 1:
         raise HTTPException(409, "An instructional needs at least one part.")
+    conn.execute(
+        "DELETE FROM instructional_guides WHERE part_id=%s AND origin='auto'", (part,)
+    )
     conn.execute("DELETE FROM instructional_parts WHERE id=%s", (part,))
+    touch(conn, key)
+    return detail(conn, request.app.state.media_root, key)
+
+
+@router.put("/{key}/guides/{technique}", dependencies=write)
+def attach(key: UUID, technique: UUID, request: Request, conn: Database):
+    locked(conn, key)
+    if not conn.execute(
+        "SELECT 1 FROM techniques WHERE id=%s", (technique,)
+    ).fetchone():
+        raise HTTPException(404, "Unknown guide")
+    conn.execute(
+        """INSERT INTO instructional_guides(instructional_id,technique_id,origin)
+        VALUES (%s,%s,'manual') ON CONFLICT (instructional_id,technique_id)
+        DO UPDATE SET origin='manual'""",
+        (key, technique),
+    )
+    touch(conn, key)
+    return detail(conn, request.app.state.media_root, key)
+
+
+@router.delete("/{key}/guides/{technique}", dependencies=write)
+def detach(key: UUID, technique: UUID, request: Request, conn: Database):
+    locked(conn, key)
+    sync_guides(conn, key)  # so an automatic guide is remembered as detached
+    # Remembered for manual guides too, or the automatic sync would bring them straight back.
+    conn.execute(
+        "UPDATE instructional_guides SET origin='detached' WHERE instructional_id=%s AND technique_id=%s",
+        (key, technique),
+    )
     touch(conn, key)
     return detail(conn, request.app.state.media_root, key)

@@ -196,3 +196,159 @@ def test_two_requests_cannot_duplicate_a_part(empty, database, lesson):
         )
     assert set(codes) == {200}
     assert len(empty.get(f"{API}/{key}").json()["parts"]) == 2
+
+
+def technique(database, name, citation=None, status="ai-generated", origin="analysis"):
+    from uuid import uuid4
+
+    key = uuid4()
+    step = {"cue": "Cue", "detail": "", "citations": []}
+    if citation is not None:
+        step["citations"] = [
+            {"sourceId": "video", "startMs": citation, "endMs": citation + 1000}
+        ]
+    draft = {
+        "name": name,
+        "position": "Half Guard",
+        "role": "top",
+        "tags": [],
+        "steps": [step],
+        "sources": [],
+    }
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO techniques(id,status,origin) VALUES (%s,%s,%s)",
+            (key, status, origin),
+        )
+        conn.execute("INSERT INTO revisions VALUES (%s,1,%s)", (key, Jsonb(draft)))
+    return key
+
+
+def made_by(database, video, key, start, end, status="done"):
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,status,drafts)
+            VALUES (%s,'lesson.mp4',%s,%s,'transcript-only',%s,%s)""",
+            (video, start, end, status, [key]),
+        )
+
+
+def names(detail):
+    return [g["name"] for g in detail["guides"]]
+
+
+def test_guides_attach_automatically(empty, database, lesson):
+    video = indexed(database, lesson)
+    inside = technique(database, "Inside")
+    outside = technique(database, "Outside")
+    made_by(database, video, inside, 1000, 5000)
+    made_by(database, video, outside, 4000, 9000)  # reaches beyond the first part
+    body = create(empty, video, parts=[part(video, 0, 6000, "Opening")]).json()
+    (guide,) = empty.get(f"{API}/{body['id']}").json()["guides"]
+    assert (guide["id"], guide["origin"], guide["partTitle"]) == (
+        str(inside),
+        "auto",
+        "Opening",
+    )
+    assert guide["partId"] == body["parts"][0]["id"]
+    assert (guide["name"], guide["position"], guide["role"]) == (
+        "Inside",
+        "Half Guard",
+        "top",
+    )
+    assert guide["status"] == "ai-generated"
+    assert [r["guides"] for r in empty.get(API).json()] == [1]
+
+
+def test_detach_is_remembered(empty, database, lesson):
+    video = indexed(database, lesson)
+    key = technique(database, "Pass")
+    made_by(database, video, key, 0, 5000)
+    body = create(empty, video, parts=[part(video, 0, 6000)]).json()
+    url = f"{API}/{body['id']}/guides/{key}"
+    assert names(empty.get(f"{API}/{body['id']}").json()) == ["Pass"]
+    assert names(empty.delete(url).json()) == []
+    assert names(empty.get(f"{API}/{body['id']}").json()) == []
+    more = empty.post(
+        f"{API}/{body['id']}/parts", json={"parts": [part(video, 6000, 9000, "B")]}
+    )
+    assert names(more.json()) == []
+    assert empty.get(f"{API}/by-guide/{key}").json() == []
+    attached = empty.put(url).json()
+    assert [(g["name"], g["origin"]) for g in attached["guides"]] == [
+        ("Pass", "manual")
+    ]
+    assert (
+        names(empty.delete(url).json()) == []
+    )  # detaching a manual guide is remembered too
+    assert names(empty.get(f"{API}/{body['id']}").json()) == []
+    assert empty.get(f"{API}/by-guide/{key}").json() == []
+
+
+def test_guide_order(empty, database, lesson):
+    video = indexed(database, lesson)
+    late = technique(database, "Late", citation=4000)
+    early = technique(database, "Early", citation=500)
+    second = technique(database, "Second part", citation=100)
+    loose = technique(database, "Loose", status="needs-correction", origin="owner")
+    made_by(database, video, late, 0, 5000)
+    made_by(database, video, early, 0, 5000)
+    made_by(database, video, second, 6000, 9000)
+    body = create(
+        empty, video, parts=[part(video, 0, 6000, "A"), part(video, 6000, 12000, "B")]
+    ).json()
+    empty.put(f"{API}/{body['id']}/guides/{loose}")
+    detail = empty.get(f"{API}/{body['id']}").json()
+    assert names(detail) == ["Early", "Late", "Second part", "Loose"]
+    assert (
+        detail["guides"][-1]["partId"] is None and detail["guides"][0]["startMs"] == 500
+    )
+
+
+def test_deleted_guide_and_replaced_draft(empty, database, lesson):
+    video = indexed(database, lesson)
+    gone, kept = technique(database, "Gone"), technique(database, "Kept")
+    made_by(database, video, gone, 0, 5000)
+    made_by(database, video, kept, 1000, 5000)
+    body = create(empty, video, parts=[part(video, 0, 6000)]).json()
+    assert names(empty.get(f"{API}/{body['id']}").json()) == ["Gone", "Kept"]
+    with psycopg.connect(database) as conn:
+        conn.execute("DELETE FROM techniques WHERE id=%s", (gone,))
+    after = empty.get(f"{API}/{body['id']}")
+    assert after.status_code == 200 and names(after.json()) == ["Kept"]
+    assert empty.get(f"{API}/by-guide/{gone}").json() == []
+    assert empty.get(API).json()[0]["guides"] == 1
+
+
+def test_by_guide_lookup(empty, database, lesson):
+    video = indexed(database, lesson)
+    key = technique(database, "Pass")
+    made_by(database, video, key, 0, 5000)
+    body = create(empty, video, parts=[part(video, 0, 6000)]).json()
+    other = create(empty, video, name="Other", parts=[part(video, 6000, 9000)]).json()
+    assert empty.get(f"{API}/by-guide/{key}").json() == [
+        {"id": body["id"], "name": "Camping Origins"}
+    ]
+    empty.put(f"{API}/{other['id']}/guides/{key}")
+    assert {r["name"] for r in empty.get(f"{API}/by-guide/{key}").json()} == {
+        "Camping Origins",
+        "Other",
+    }
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert empty.put(f"{API}/{body['id']}/guides/{missing}").status_code == 404
+    assert empty.put(f"{API}/{missing}/guides/{key}").status_code == 404
+    assert empty.get(f"{API}/by-guide/{missing}").json() == []
+
+
+def test_removing_a_part_keeps_manual_guides(empty, database, lesson):
+    video = indexed(database, lesson)
+    auto, manual = technique(database, "Auto"), technique(database, "Manual")
+    made_by(database, video, auto, 0, 5000)
+    body = create(
+        empty, video, parts=[part(video, 0, 6000, "A"), part(video, 6000, 12000, "B")]
+    ).json()
+    first = body["parts"][0]["id"]
+    empty.put(f"{API}/{body['id']}/guides/{manual}")
+    assert names(empty.get(f"{API}/{body['id']}").json()) == ["Auto", "Manual"]
+    left = empty.delete(f"{API}/{body['id']}/parts/{first}").json()
+    assert names(left) == ["Manual"]
