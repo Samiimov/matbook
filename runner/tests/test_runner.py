@@ -1,3 +1,4 @@
+import base64
 import json
 import stat
 import time
@@ -527,3 +528,47 @@ def test_reports_which_ais_are_signed_in(codex, claude, monkeypatch):
     monkeypatch.delenv("FAKE_CODEX_MODE")
     go(server)
     assert claims[0]["ais"] == ["codex"]
+
+
+@pytest.mark.parametrize("ai", ["codex", "claude"])
+def test_titles_job_sends_pictures(codex, claude, ai):
+    def chapter(label, picture):
+        return {
+            "label": label,
+            "startMs": 6000,
+            "read": f"NOISE {label}",
+            "spoken": "Pin the knee.",
+            "techniques": ["Knee Pin"],
+            "picture": picture,
+        }
+
+    picture = base64.b64encode(b"\xff\xd8 card").decode()
+    server = FakeServer(mode="transcript-only")
+    payload = {
+        "videoId": "secret-id",
+        "name": "Private/Vol 1.mp4",
+        "chapters": [
+            chapter("C1", picture),
+            chapter("C2", None),
+            chapter("C3", picture),
+        ],
+    }
+    server.job.update(kind="titles", ai=ai, payload=payload, stills=[])
+    assert go(server) == 1
+    (call,) = codex() if ai == "codex" else claude()
+    if ai == "codex":
+        prompt, argv = call["stdin"], call["argv"]
+        assert [Path(p).name for p in argv if p.endswith(".jpg")] == [
+            "C1.jpg",
+            "C3.jpg",
+        ]
+    else:
+        content = json.loads(call["stdin"])["message"]["content"]
+        prompt = content[0]["text"]
+        assert [c["source"]["data"] for c in content if c["type"] == "image"] == [
+            picture
+        ] * 2
+    second, third = prompt.index("C2 at"), prompt.index("C3 at")
+    assert "Picture: none" in prompt[second:third] and "Image 2" in prompt[third:]
+    assert "Private" not in prompt and "secret-id" not in prompt
+    assert server.posted["result"]["titles"][0]["title"] == "Knee Pin Passing"

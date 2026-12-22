@@ -150,7 +150,7 @@ export const activeAnalysis: AnalysisStatus[] = [
 export type Analysis = {
   id: string
   ai?: 'codex' | 'claude'
-  kind?: 'section' | 'chart' | 'essay' | 'question'
+  kind?: 'section' | 'chart' | 'essay' | 'question' | 'titles'
   targetId?: string | null
   name: string
   startMs: number

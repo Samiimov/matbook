@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Re
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import chart_suggest, essay, question
+from . import chart_suggest, essay, question, titles
 from .ai import NAMES, Ai, limit_reached, pause, ready
 from .combine import TEXT_KINDS
 from .db import Database
@@ -119,7 +119,12 @@ CLAIMABLE = """(run_id IS NULL OR EXISTS (
     AND value::timestamptz > now())))"""
 SECTION_ATTEMPTS = 2
 # Text jobs about an instructional; each rechecks what may be sent when it is claimed.
-WRITERS = {"chart": chart_suggest, "essay": essay, "question": question}
+WRITERS = {
+    "chart": chart_suggest,
+    "essay": essay,
+    "question": question,
+    "titles": titles,
+}
 
 
 @router.post("/claim")

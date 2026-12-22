@@ -119,7 +119,9 @@ ESSAY = {
 }
 
 
+TITLES = {"titles": [{"chapter": "C1", "title": "Knee Pin Passing"}]}
 ANSWERS = {
+    "titles_schema.json": TITLES,
     "combine_schema.json": COMBINED,
     "match_schema.json": MATCH,
     "chart_schema.json": CHART,

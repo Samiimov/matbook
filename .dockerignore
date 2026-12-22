@@ -8,6 +8,7 @@
 !server/chart_schema.json
 !server/essay_schema.json
 !server/question_schema.json
+!server/titles_schema.json
 !server/requirements.txt
 !server/sample/
 !server/sample/*.svg

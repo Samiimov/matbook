@@ -302,3 +302,10 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS ai text NOT NULL DEFAULT 'codex'
 ALTER TABLE instructional_builds ADD COLUMN IF NOT EXISTS ai text NOT NULL DEFAULT 'codex'
     CHECK (ai IN ('codex', 'claude'));
 ALTER TABLE runner_seen ADD COLUMN IF NOT EXISTS ais text[] NOT NULL DEFAULT '{codex}';
+
+-- Titles proposed by an AI, waiting for the owner. One set per video; a new run replaces it.
+CREATE TABLE IF NOT EXISTS title_proposals (
+    video_id text PRIMARY KEY REFERENCES chapter_indexes ON DELETE CASCADE,
+    proposals jsonb NOT NULL,
+    ai text NOT NULL
+);

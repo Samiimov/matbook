@@ -117,3 +117,23 @@ def build_chart_prompt(payload: dict) -> str:
         boxes="\n".join(boxes) or "(none)",
         parts=part_lines(payload),
     )
+
+
+TITLES = Path(__file__).with_name("titles.md").read_text()
+
+
+def build_titles_prompt(payload: dict) -> str:
+    lines, number = [], 0
+    for chapter in payload["chapters"]:
+        picture = "none"
+        if chapter.get("picture"):
+            number += 1
+            picture = f"Image {number}"
+        lines += [
+            f"{chapter['label']} at {clock(chapter['startMs'])}",
+            f"  Recognized text: {chapter['read']}",
+            f"  Picture: {picture}",
+            f"  Techniques found: {'; '.join(chapter['techniques']) or '(none)'}",
+            f"  Said at the start: {chapter['spoken'] or '(not transcribed)'}",
+        ]
+    return TITLES.format(chapters="\n".join(lines))

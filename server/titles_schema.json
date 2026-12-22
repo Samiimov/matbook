@@ -1,0 +1,20 @@
+{
+  "$comment": "Matbook chapter titles, version 1. Labels: C chapters.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["titles"],
+  "properties": {
+    "titles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["chapter", "title"],
+        "properties": {
+          "chapter": {"type": "string"},
+          "title": {"type": "string"}
+        }
+      }
+    }
+  }
+}
