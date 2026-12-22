@@ -119,6 +119,7 @@ test('review nonadjacent chapters before sending and reopen a draft', async ({
       again: false,
       instructor: 'Coach',
       focus: 'Elbows',
+      ai: 'codex',
     },
   ])
   expect(

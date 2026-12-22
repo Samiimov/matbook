@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
 from . import media
+from .ai import Ai
 from .analysis import ACTIVE
 from .combine import finish
 from .combine_guides import exclusion
@@ -166,6 +167,7 @@ class Options(BaseModel, extra="forbid"):
 
 class Confirmed(Options):
     digest: str
+    ai: Ai = "codex"
 
 
 @router.post("/{key}/suggest/preview", dependencies=write)
@@ -200,7 +202,7 @@ def preview_of(found, calls: int, most: int, content) -> dict:
 
 def latest_run(conn, kind: str, key: UUID) -> list:
     return conn.execute(
-        """SELECT id, status, error FROM analyses WHERE kind=%s AND target_id=%s
+        """SELECT id, status, error, ai FROM analyses WHERE kind=%s AND target_id=%s
         AND payload->>'run' = (SELECT payload->>'run' FROM analyses
             WHERE kind=%s AND target_id=%s ORDER BY created_at DESC LIMIT 1)
         ORDER BY created_at""",
@@ -270,9 +272,9 @@ def suggest(key: UUID, options: Confirmed, request: Request, conn: Database):
             "boxes": [],
         }
         conn.execute(
-            """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,kind,status,payload,target_id)
-            VALUES ('',%s,0,0,'transcript-only','chart','waiting',%s,%s)""",
-            (f"Flow chart: {instructional['name']}", Jsonb(payload), key),
+            """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,kind,status,payload,target_id,ai)
+            VALUES ('',%s,0,0,'transcript-only','chart','waiting',%s,%s,%s)""",
+            (f"Flow chart: {instructional['name']}", Jsonb(payload), key, options.ai),
         )
     return {"calls": len(calls)}
 
@@ -293,6 +295,7 @@ def job_state(jobs) -> dict:
         "failed": sum(j["status"] in ("failed", "blocked") for j in jobs),
         "canceled": sum(j["status"] == "canceled" for j in jobs),
         "error": " ".join(errors) or None,
+        "ai": jobs[0]["ai"] if jobs else None,
     }
 
 

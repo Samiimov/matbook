@@ -46,7 +46,7 @@ def test_token_required(empty, waiting):
         ).status_code
         == 403
     )
-    assert empty.get("/api/runner-status").json() == {"lastSeen": None}
+    assert empty.get("/api/runner-status").json() == {"lastSeen": None, "ais": []}
 
 
 def test_claim_once_and_lease_expiry(empty, database, waiting):

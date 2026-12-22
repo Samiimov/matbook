@@ -119,8 +119,21 @@ ESSAY = {
 }
 
 
+ANSWERS = {
+    "combine_schema.json": COMBINED,
+    "match_schema.json": MATCH,
+    "chart_schema.json": CHART,
+    "essay_schema.json": ESSAY,
+    "question_schema.json": {"answered": True, **ESSAY},
+}
+
+
 def main():
     argv = sys.argv[1:]
+    if argv == ["login", "status"]:
+        signed_in = os.environ.get("FAKE_CODEX_MODE") != "login"
+        print("Logged in using ChatGPT" if signed_in else "Not logged in")
+        return 0 if signed_in else 1
     prompt = sys.stdin.read() if "-" in argv else ""
     log = os.environ.get("FAKE_CODEX_LOG")
     if log:
@@ -139,13 +152,7 @@ def main():
         time.sleep(60)
     output = argv[argv.index("-o") + 1]
     schema = os.path.basename(argv[argv.index("--output-schema") + 1])
-    result = {
-        "combine_schema.json": COMBINED,
-        "match_schema.json": MATCH,
-        "chart_schema.json": CHART,
-        "essay_schema.json": ESSAY,
-        "question_schema.json": {"answered": True, **ESSAY},
-    }.get(schema, RESULT)
+    result = ANSWERS.get(schema, RESULT)
     with open(output, "w") as f:
         f.write("not json" if mode == "invalid" else json.dumps(result))
     return 0

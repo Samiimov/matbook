@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AiChoice, aiNames, recipient, useAi } from './AiChoice'
 import { clock, request, url, type Mode, type Video } from './api'
 import { count, post } from './SendReview'
 
@@ -33,6 +34,7 @@ export function BuildDialog({
   // Follows the estimate until the owner types a limit of their own.
   const [typed, setTyped] = useState<string>()
   const [runner, setRunner] = useState(true)
+  const choice = useAi()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -74,6 +76,7 @@ export function BuildDialog({
         instructor,
         focus,
         maxCalls: limit,
+        ai: choice.ai,
       })
       location.href = url({ view: 'instructionals', folder: '' })
     } catch (e) {
@@ -167,8 +170,9 @@ export function BuildDialog({
                 onChange={(e) => setFocus(e.target.value)}
               />
             </label>
+            <AiChoice state={choice} />
             <label>
-              Use at most this many Codex calls
+              Use at most this many {aiNames[choice.ai]} calls
               <input
                 type="number"
                 min={0}
@@ -186,8 +190,8 @@ export function BuildDialog({
             </p>
             {!!sent.length && limit > 0 && (
               <p className="disclosure">
-                Sent to OpenAI through your Codex subscription, without asking
-                again: the transcript of each chapter
+                Sent to {recipient(choice.ai)}, without asking again: the
+                transcript of each chapter
                 {sent.some((v) => v.mode === 'transcript-stills') &&
                   ' with up to 24 stills'}
                 , the instructor, your focus notes and your library's tags.

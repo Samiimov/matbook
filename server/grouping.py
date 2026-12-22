@@ -64,6 +64,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .ai import Ai
 from .db import Database
 from .editing import same_origin
 
@@ -412,7 +413,7 @@ def side(conn, technique_id, counts):
 
 def suggestion_view(conn, row, counts):
     job = conn.execute(
-        "SELECT status FROM analyses WHERE kind='match' AND target_id=%s ORDER BY created_at DESC LIMIT 1",
+        "SELECT status, ai FROM analyses WHERE kind='match' AND target_id=%s ORDER BY created_at DESC LIMIT 1",
         (row["id"],),
     ).fetchone()
     return {
@@ -422,6 +423,7 @@ def suggestion_view(conn, row, counts):
         "score": round(row["score"], 2),
         "verdict": row["verdict"],
         "reason": row["reason"],
+        "ai": job["ai"] if job else None,
         "asking": bool(
             job and job["status"] in ("waiting", "transcribing", "analyzing")
         ),
@@ -524,9 +526,16 @@ def find(conn: Database):
     return {"found": suggest(conn)}
 
 
+class Ask(BaseModel, extra="forbid"):
+    ai: Ai = "codex"
+
+
+NO_CHOICE = Ask()
+
+
 @suggestions.post("/{sid}/ask", status_code=202, dependencies=[Depends(same_origin)])
-def ask(sid: UUID, conn: Database):
-    """Ask Codex whether the two are the same technique (text only)."""
+def ask(sid: UUID, conn: Database, data: Ask = NO_CHOICE):
+    """Ask the chosen AI whether the two are the same technique (text only)."""
     from .combine import queue_match
 
-    return queue_match(conn, open_suggestion(conn, sid))
+    return queue_match(conn, open_suggestion(conn, sid), data.ai)

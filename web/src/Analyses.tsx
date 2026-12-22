@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { aiNames, type Ai } from './AiChoice'
 import {
   type Analysis,
   activeAnalysis,
@@ -36,7 +37,8 @@ type Job = {
   path: string
   focus: string
   status: 'active' | 'paused' | 'done' | 'canceled'
-  codexPausedUntil: string | null
+  pausedUntil: string | null
+  ai?: Ai
   live: string | null
   liveSince: string | null
   etaMs: number | null
@@ -165,8 +167,8 @@ function RequestCard({ job, act }: { job: Job; act: (path: string) => void }) {
   const drafts = job.runs.reduce((n, r) => n + r.drafts.length, 0)
   const paused =
     job.status === 'active' &&
-    job.codexPausedUntil &&
-    Date.parse(job.codexPausedUntil) > Date.now()
+    job.pausedUntil &&
+    Date.parse(job.pausedUntil) > Date.now()
   const label =
     job.status === 'active'
       ? current
@@ -179,7 +181,8 @@ function RequestCard({ job, act }: { job: Job; act: (path: string) => void }) {
       <div className="row spread">
         <b>{label}</b>
         <small>
-          {drafts} {drafts === 1 ? 'draft' : 'drafts'}
+          {aiNames[job.ai ?? 'codex']} · {drafts}{' '}
+          {drafts === 1 ? 'draft' : 'drafts'}
         </small>
       </div>
       <h2>{job.path}</h2>
@@ -190,8 +193,8 @@ function RequestCard({ job, act }: { job: Job; act: (path: string) => void }) {
       </p>
       {paused && (
         <p className="problem">
-          Waiting for the Codex limit to reset (next try{' '}
-          {new Date(job.codexPausedUntil!).toLocaleTimeString([], {
+          Waiting for the {aiNames[job.ai ?? 'codex']} limit to reset (next try{' '}
+          {new Date(job.pausedUntil!).toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
           })}
@@ -320,7 +323,9 @@ export function Analyses() {
         <article key={a.id} data-testid="analysis">
           <div className="row spread">
             <b>{analysisLabels[a.status]}</b>
-            <small>{modeLabels[a.mode]}</small>
+            <small>
+              {aiNames[a.ai ?? 'codex']} · {modeLabels[a.mode]}
+            </small>
           </div>
           <h2>{a.name}</h2>
           {a.kind && a.kind !== 'section' ? (

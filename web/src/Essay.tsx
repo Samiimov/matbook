@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { aiNames, type Ai } from './AiChoice'
 import { explain, request } from './api'
 import type { Evidence } from './chart'
 import { post, SendReview, type JobState } from './SendReview'
@@ -12,11 +13,12 @@ type Data = {
     canRestore: boolean
     parts: number
     writtenAt: string
+    ai?: Ai
   } | null
   job: JobState
 }
 
-/** A short readable text about the instructional: written by Codex, edited by the owner. */
+/** A short readable text about the instructional: written by an AI, edited by the owner. */
 export function Essay({ id }: { id: string }) {
   const endpoint = `/api/instructionals/${id}/essay`
   const [data, setData] = useState<Data>()
@@ -80,7 +82,7 @@ export function Essay({ id }: { id: string }) {
       {active && (
         <div className="row">
           <span className="live" role="status">
-            Codex is writing the essay…
+            {aiNames[data.job.ai ?? 'codex']} is writing the essay…
           </span>
           <button
             className="chip"
@@ -105,7 +107,7 @@ export function Essay({ id }: { id: string }) {
       )}
       {!essay && !active && (
         <p>
-          A short text about what this instructional teaches, written by Codex
+          A short text about what this instructional teaches, written by an AI
           from the transcripts of its analyzed parts.
         </p>
       )}
@@ -118,7 +120,7 @@ export function Essay({ id }: { id: string }) {
             </div>
           ))}
           <small>
-            Written by Codex from {essay.parts}{' '}
+            Written by {aiNames[essay.ai ?? 'codex']} from {essay.parts}{' '}
             {essay.parts === 1 ? 'part' : 'parts'} on{' '}
             {new Date(essay.writtenAt).toLocaleDateString()}
             {essay.edited && ' · Edited by you'}
@@ -194,7 +196,7 @@ export function Essay({ id }: { id: string }) {
         <SendReview
           title={essay ? 'Write the essay again' : 'Write essay'}
           intro={
-            'Codex reads the transcripts and writes a concise text about what is taught.' +
+            'The AI reads the transcripts and writes a concise text about what is taught.' +
             (essay
               ? ' The current version is kept, so you can switch back.'
               : '')

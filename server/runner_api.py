@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import chart_suggest, essay, question
+from .ai import NAMES, Ai, limit_reached, pause, ready
 from .combine import TEXT_KINDS
 from .db import Database
 from .events import base, log, plural
@@ -40,10 +41,12 @@ router = APIRouter(prefix="/api/runner", dependencies=[Depends(authorized)])
 status_router = APIRouter(prefix="/api")
 
 
-def seen(conn):
+def seen(conn, ais: list[str] | None = None):
     conn.execute(
-        """INSERT INTO runner_seen VALUES (true, now())
-           ON CONFLICT (singleton) DO UPDATE SET seen_at = now()"""
+        """INSERT INTO runner_seen(singleton,seen_at,ais) VALUES (true, now(), coalesce(%s::text[], '{codex}'))
+           ON CONFLICT (singleton) DO UPDATE
+           SET seen_at = now(), ais = coalesce(%s::text[], runner_seen.ais)""",
+        (ais, ais),
     )
 
 
@@ -102,16 +105,18 @@ NO_LEASE = ""
 
 class Claim(BaseModel):
     runner: str = Field(max_length=100)
+    # The AIs this runner is signed in to; runners from before Claude do not say.
+    ais: list[Ai] = ["codex"]
 
 
 # Jobs of paused or canceled requests wait; manual analyses (no run) are always eligible.
-# During a Codex pause (usage limit reached) only transcription, which needs no Codex, runs.
+# Jobs wait while their AI is paused (usage limit) or not signed in. Transcription needs neither.
 CLAIMABLE = """(run_id IS NULL OR EXISTS (
     SELECT 1 FROM video_runs r JOIN requests q ON q.id = r.request_id
     WHERE r.id = analyses.run_id AND q.status = 'active'))
-  AND (kind = 'transcribe' OR NOT EXISTS (
-    SELECT 1 FROM settings WHERE key = 'codex_paused_until' AND value::timestamptz > now()))"""
-CODEX_PAUSE = "interval '30 minutes'"
+  AND (kind = 'transcribe' OR (ai = ANY(%s) AND NOT EXISTS (
+    SELECT 1 FROM settings WHERE key = analyses.ai || '_paused_until'
+    AND value::timestamptz > now())))"""
 SECTION_ATTEMPTS = 2
 # Text jobs about an instructional; each rechecks what may be sent when it is claimed.
 WRITERS = {"chart": chart_suggest, "essay": essay, "question": question}
@@ -119,14 +124,14 @@ WRITERS = {"chart": chart_suggest, "essay": essay, "question": question}
 
 @router.post("/claim")
 def claim(data: Claim, request: Request, conn: Database):
-    seen(conn)
+    seen(conn, data.ais)
     while True:
         row = conn.execute(
             f"""SELECT * FROM analyses
                WHERE (status='waiting' OR (status = ANY(%s) AND lease_until < now()))
                  AND {CLAIMABLE}
                ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
-            (list(WORKING),),
+            (list(WORKING), data.ais),
         ).fetchone()
         if not row:
             return Response(status_code=204)
@@ -184,7 +189,7 @@ def claim(data: Claim, request: Request, conn: Database):
                 log(
                     conn,
                     "sent",
-                    f"Section {row['section_index'] + 1} sent to Codex: {sent}",
+                    f"Section {row['section_index'] + 1} sent to {NAMES[row['ai']]}: {sent}",
                     run_id=row["run_id"],
                     analysis_id=row["id"],
                     data={"words": words, "stills": len(stills)},
@@ -199,6 +204,7 @@ def claim(data: Claim, request: Request, conn: Database):
         return {
             "id": row["id"],
             "kind": row["kind"],
+            "ai": row["ai"],
             "payload": payload,
             "lease": lease,
             "startMs": row["start_ms"],
@@ -300,18 +306,14 @@ class Failure(BaseModel):
 def failure(key: UUID, data: Failure, conn: Database, lease: Lease = NO_LEASE):
     row = holder(conn, key, lease)
     if row["kind"] == "section" and row["run_id"] is not None:
-        # Sections of whole-video runs wait out the Codex limit and get a second try.
-        if data.reason.startswith("Codex usage limit"):
-            until = conn.execute(
-                f"""INSERT INTO settings VALUES ('codex_paused_until', (now() + {CODEX_PAUSE})::text)
-                    ON CONFLICT (key) DO UPDATE SET value = excluded.value
-                    RETURNING value"""
-            ).fetchone()["value"]
+        # Sections of whole-video runs wait out the usage limit and get a second try.
+        if limit_reached(row["ai"], data.reason):
+            until = pause(conn, row["ai"])
             status, attempts = "waiting", row["attempts"]
             log(
                 conn,
                 "limit",
-                f"Codex limit reached: waiting until {until}",
+                f"{NAMES[row['ai']]} limit reached: waiting until {until}",
                 run_id=row["run_id"],
                 analysis_id=key,
                 data={"until": until},
@@ -326,14 +328,9 @@ def failure(key: UUID, data: Failure, conn: Database, lease: Lease = NO_LEASE):
             (status, attempts, data.reason, status, key),
         )
         return {"ok": True}
-    if row["chapter_start_ms"] is not None and data.reason.startswith(
-        "Codex usage limit"
-    ):
+    if row["chapter_start_ms"] is not None and limit_reached(row["ai"], data.reason):
         # Many chapters may be queued at once: they wait for the limit instead of all failing.
-        conn.execute(
-            f"""INSERT INTO settings VALUES ('codex_paused_until', (now() + {CODEX_PAUSE})::text)
-                ON CONFLICT (key) DO UPDATE SET value = excluded.value"""
-        )
+        pause(conn, row["ai"])
         conn.execute(
             """UPDATE analyses SET status='waiting', error=%s, runner=NULL, lease_until=NULL
                WHERE id=%s""",
@@ -386,4 +383,4 @@ def result(
 @status_router.get("/runner-status")
 def runner_status(conn: Database):
     row = conn.execute("SELECT seen_at FROM runner_seen").fetchone()
-    return {"lastSeen": row["seen_at"] if row else None}
+    return {"lastSeen": row["seen_at"] if row else None, "ais": ready(conn)}

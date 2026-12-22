@@ -16,6 +16,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
+from .ai import NAMES, Ai, paused_until, ready
 from .db import Database
 from .editing import same_origin
 from .events import base, log, plural, span
@@ -131,6 +132,7 @@ class Target(BaseModel):
 class NewRequest(Target):
     focus: str = Field(default="", max_length=1000)
     instructor: str = Field(default="", max_length=200)
+    ai: Ai = "codex"
 
 
 @router.post("/preview", dependencies=[Depends(same_origin)])
@@ -151,9 +153,7 @@ def summary(conn, key):
     request = conn.execute("SELECT * FROM requests WHERE id=%s", (key,)).fetchone()
     if not request:
         raise HTTPException(404, "Unknown request")
-    pause = conn.execute(
-        "SELECT value FROM settings WHERE key='codex_paused_until'"
-    ).fetchone()
+    pause = paused_until(conn, request["ai"])
     runs = conn.execute(
         """SELECT r.id, r.name, r.status, r.error, r.drafts,
               (SELECT progress FROM analyses a WHERE a.run_id=r.id AND a.kind='transcribe'
@@ -172,7 +172,8 @@ def summary(conn, key):
         "again": request["again"],
         "status": request["status"],
         "createdAt": request["created_at"],
-        "codexPausedUntil": pause["value"] if pause else None,
+        "ai": request["ai"],
+        "pausedUntil": pause,
         "runs": [{**r, "drafts": [str(d) for d in r["drafts"]]} for r in runs],
         **live_and_eta(conn, request, pause),
     }
@@ -209,7 +210,9 @@ def live_and_eta(conn, request, pause):
     ).fetchone()
     section_ms = float(measured["section_ms"] or DEFAULT_SECTION_MS)
     rate = float(measured["whisper_rate"] or DEFAULT_WHISPER_RATE)
-    paused_codex = bool(pause and datetime.fromisoformat(pause["value"]) > now)
+    name_of_ai = NAMES[request["ai"]]
+    paused = bool(pause and datetime.fromisoformat(pause) > now)
+    signed_in = request["ai"] in ready(conn)
     live = since = None
     eta = 0.0
     for index, run in enumerate(runs):
@@ -276,12 +279,14 @@ def live_and_eta(conn, request, pause):
                     None,
                 )
                 if working:
-                    live = f"Section {working['section_index'] + 1}: Codex is working"
+                    live = f"Section {working['section_index'] + 1}: {name_of_ai} is working"
                     since = working["claimed_at"]
-                elif paused_codex and open_sections:
-                    live = "Waiting for the Codex limit to reset"
+                elif paused and open_sections:
+                    live = f"Waiting for the {name_of_ai} limit to reset"
                 elif any(j["status"] == "preparing" for j in open_sections):
                     live = f"Preparing stills for {name}"
+                elif open_sections and not signed_in:
+                    live = f"Waiting: the runner is not signed in to {name_of_ai}"
                 elif open_sections:
                     live = "Waiting for the runner"
                 else:
@@ -297,8 +302,8 @@ def create(data: NewRequest, request: Request, conn: Database):
     if not any(not v["skip"] for v in videos):
         raise HTTPException(409, "Nothing to analyze: every video here is skipped.")
     key = conn.execute(
-        "INSERT INTO requests(path,focus,instructor,again) VALUES (%s,%s,%s,%s) RETURNING id",
-        (data.path, data.focus.strip(), data.instructor.strip(), data.again),
+        "INSERT INTO requests(path,focus,instructor,again,ai) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+        (data.path, data.focus.strip(), data.instructor.strip(), data.again, data.ai),
     ).fetchone()["id"]
     for position, video in enumerate(videos):
         insert_run(
@@ -455,8 +460,8 @@ def retry_failed(key: UUID, conn: Database):
         for section in failed:
             conn.execute(
                 """INSERT INTO analyses(video_id,name,start_ms,end_ms,instructor,focus,mode,kind,
-                                        run_id,section_index,transcript)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,'section',%s,%s,%s)""",
+                                        run_id,section_index,transcript,ai)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,'section',%s,%s,%s,%s)""",
                 (
                     section["video_id"],
                     section["name"],
@@ -468,6 +473,7 @@ def retry_failed(key: UUID, conn: Database):
                     new,
                     section["section_index"],
                     Jsonb(section["transcript"]),
+                    section["ai"],
                 ),
             )
             conn.execute(
@@ -507,8 +513,8 @@ def start_transcription(conn, request, run, root) -> bool:
         set_run(conn, run, "transcribed")
         return True
     conn.execute(
-        """INSERT INTO analyses(video_id,name,start_ms,end_ms,instructor,focus,mode,kind,run_id)
-           VALUES (%s,%s,0,0,%s,%s,%s,'transcribe',%s)""",
+        """INSERT INTO analyses(video_id,name,start_ms,end_ms,instructor,focus,mode,kind,run_id,ai)
+           VALUES (%s,%s,0,0,%s,%s,%s,'transcribe',%s,%s)""",
         (
             run["video_id"],
             run["name"],
@@ -516,6 +522,7 @@ def start_transcription(conn, request, run, root) -> bool:
             request["focus"],
             run["mode"],
             run["id"],
+            request["ai"],
         ),
     )
     set_run(conn, run, "transcribing")
@@ -568,8 +575,8 @@ def create_sections(conn, request, run, root) -> bool:
         part = [s for s in segments if s["endMs"] > start and s["startMs"] < end]
         conn.execute(
             """INSERT INTO analyses(video_id,name,start_ms,end_ms,instructor,focus,mode,kind,
-                                    run_id,section_index,transcript)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,'section',%s,%s,%s)""",
+                                    run_id,section_index,transcript,ai)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,'section',%s,%s,%s,%s)""",
             (
                 run["video_id"],
                 run["name"],
@@ -581,6 +588,7 @@ def create_sections(conn, request, run, root) -> bool:
                 run["id"],
                 index,
                 Jsonb(part),
+                request["ai"],
             ),
         )
     log(

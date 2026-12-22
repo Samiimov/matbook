@@ -282,6 +282,7 @@ form label {
 textarea {
   min-height: 90px;
 }
+input[type='radio'],
 input[type='checkbox'] {
   width: 21px;
   height: 21px;
@@ -966,4 +967,13 @@ dialog li a {
 .watch {
   max-height: 78dvh;
   background: #103634;
+}
+.ai-choice {
+  margin: 12px 0;
+}
+.ai-choice .row {
+  margin: 0;
+}
+.ai-choice .notice {
+  margin: 10px 0 0;
 }

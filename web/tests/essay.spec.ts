@@ -106,7 +106,7 @@ test('writes an essay after showing what is sent', async ({ page }) => {
   expect(calls).toEqual(['POST /preview {}'])
   await dialog.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByText('Codex is writing the essay')).toBeVisible()
-  expect(calls.at(-1)).toBe('POST  {"digest":"abc"}')
+  expect(calls.at(-1)).toBe('POST  {"digest":"abc","ai":"codex"}')
   live.essay = essay()
   live.job = { ...idle, done: 1, total: 1 }
   await expect(

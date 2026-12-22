@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, StringConstraints
 
 from . import analysis, chapter_analysis, indexing, instructionals, media
+from .ai import NAMES, Ai
 from .db import Database
 from .events import plural
 from .instructionals import Name, VideoId, write
@@ -126,6 +127,7 @@ class Start(BaseModel, extra="forbid"):
         ""
     )
     maxCalls: int = Field(ge=0, le=MOST_CALLS)
+    ai: Ai = "codex"
 
 
 @router.post("", status_code=202, dependencies=write)
@@ -134,14 +136,15 @@ def start(data: Start, request: Request, conn: Database):
     # Leaves finished indexes alone, and refuses videos that are gone.
     indexing.enqueue(indexing.Selection(ids=list(modes)), request, conn)
     return conn.execute(
-        """INSERT INTO instructional_builds(name,instructor,focus,videos,max_calls)
-        VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+        """INSERT INTO instructional_builds(name,instructor,focus,videos,max_calls,ai)
+        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
         (
             data.name,
             data.instructor,
             data.focus,
             Jsonb([{"id": k, "mode": m} for k, m in modes.items()]),
             data.maxCalls,
+            data.ai,
         ),
     ).fetchone()
 
@@ -231,6 +234,7 @@ def create(conn, root, build) -> tuple[UUID | None, str | None]:
             mode,
             instructor=build["instructor"],
             focus=build["focus"],
+            ai=build["ai"],
         ):
             if len(sections) > budget:
                 over += 1
@@ -241,7 +245,7 @@ def create(conn, root, build) -> tuple[UUID | None, str | None]:
     if over:
         notes.append(
             f"{plural(over, 'chapter')} not analyzed: the limit of "
-            f"{plural(build['max_calls'], 'Codex call')} was reached."
+            f"{plural(build['max_calls'], NAMES[build['ai']] + ' call')} was reached."
         )
     if private:
         notes.append(f"{plural(private, 'video')} not analyzed: set to local only.")

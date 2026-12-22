@@ -322,7 +322,7 @@ def test_codex_limit_pauses_sections_not_transcription(empty, database, series):
     )
     data = empty.get("/api/analyses/" + section["id"]).json()
     assert data["status"] == "waiting"
-    assert empty.get("/api/requests").json()[0]["codexPausedUntil"]
+    assert empty.get("/api/requests").json()[0]["pausedUntil"]
     assert claim(empty) is None  # sections wait during the pause
     with psycopg.connect(database) as conn:  # but transcription does not
         conn.execute("UPDATE analyses SET status='waiting' WHERE kind='transcribe'")

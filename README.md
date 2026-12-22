@@ -1,15 +1,16 @@
 # Matbook
 
-A private, single-owner jiu-jitsu reference library: search techniques by position and `#tag`, review illustrated steps on your phone, and draft guides from your instructional videos with local Whisper and your Codex subscription.
+A private, single-owner jiu-jitsu reference library: search techniques by position and `#tag`, review illustrated steps on your phone, and draft guides from your instructional videos with local Whisper and your Codex or Claude subscription.
 
 ## Run Matbook
 
-Requires Docker with Compose. AI drafts use your ChatGPT plan through Codex.
+Requires Docker with Compose. AI drafts use your ChatGPT plan through Codex, your Claude plan through Claude Code, or both.
 
 ```sh
 cp matbook.env.example matbook.env   # then edit it: video source, port, public URL
 ./matbook up                         # builds and starts app, worker, database and runner
 ./matbook codex-login                # once: sign the runner in to Codex (shows a code to confirm in a browser)
+./matbook claude-login               # and/or to Claude (shows a link; paste back the code)
 ```
 
 Open http://127.0.0.1:8080. Everything restarts automatically after a reboot until you run `./matbook stop`.
@@ -24,6 +25,7 @@ Guides made in an earlier development preview are in the Compose project `matboo
 | `./matbook ps` / `./matbook config` | Status, or the effective configuration with the SMB password hidden |
 | `./matbook backup` | Database dump and an archive of stills and loops in `backups/` |
 | `./matbook codex-login` / `codex-status` | Sign the runner in to Codex with a device code, or check whether it is signed in |
+| `./matbook claude-login` / `claude-status` | The same for Claude, with a link and a code |
 
 ### Videos: local folder or SMB share
 
@@ -74,6 +76,8 @@ This works only while the target has no chapters. If the same video is already i
 **AI drafts.** There is no command for this. Drafts share tables with your guides and point at their loops and stills by ID, so a plain dump can collide with existing data or leave guides without media. To move some, copy in one transaction the techniques, their revisions, the excerpts they use and the chapter analysis records, then copy the matching files from the `excerpts` volume. Group the new drafts afterwards and check that every step's loop and still exist. Rehearse on a restored backup first. Re-running the analysis on the target costs Codex usage but is simpler and cannot affect existing guides.
 
 ## Using Matbook
+
+**Codex or Claude.** Every confirmation lets you choose which AI does the job and names the company that receives the text: OpenAI for Codex, Anthropic for Claude. **Make … the default** changes which one is preselected. Where this README says Codex, it means the one you chose. A job stays with that AI, also when you retry it or its usage limit is reached; a limit pauses only that AI's jobs. If the runner is not signed in to it, the job waits, and works on within about a minute of signing in. Analyses, essays, answers and drafts show which one wrote them. Claude jobs count against the same limits as your other Claude use. Check that your plan's terms allow this kind of automated use. Claude runs without any tools or access to files, with the `sonnet` model; set `MATBOOK_CLAUDE_MODEL` in `matbook.env` to use another.
 
 **Local chapter indexing.** In **Videos**, choose **Index video**, **Index folder** (including subfolders) or **Index entire library**. Confirm the list. Existing indexes are skipped unless you choose to reindex. This runs locally, including for local-only videos. It does not transcribe, call Codex, mark videos analyzed or modify the originals. Rebuild the app and worker images to include English Tesseract. If OCR is missing, check the candidate times manually.
 
@@ -151,7 +155,7 @@ Full check: free ports 18080 and 18081 first. You need Node 24, npm, FFmpeg, uv 
 
 ```sh
 (cd web && npm ci && npx playwright install chromium --only-shell)
-bash test.sh                     # API, runner, browser journeys and Codex sandbox; stand-ins for Codex and Whisper
+bash test.sh                     # API, runner, browser journeys, Codex sandbox and Claude lockdown; stand-ins for Codex, Claude and Whisper
 bash tests/deploy/test-matbook.sh  # ./matbook settings and a real SMB mount from a throwaway Samba container
 ```
 

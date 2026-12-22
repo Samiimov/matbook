@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from .ai import NAMES, Ai
 from .combine import TEXT_KINDS
 from .db import Database, append_revision
 from .editing import same_origin
@@ -34,6 +35,7 @@ class Request_(BaseModel):
     instructor: str = Field(default="", max_length=200)
     focus: str = Field(default="", max_length=1000)
     mode: Mode  # what the confirmation dialog showed; never loosened by the server
+    ai: Ai = "codex"
 
     @model_validator(mode="after")
     def section(self):
@@ -43,7 +45,7 @@ class Request_(BaseModel):
 
 
 FIELDS = """id, kind, target_id AS "targetId", name, video_id AS "videoId", start_ms AS "startMs", end_ms AS "endMs",
-    instructor, focus, mode, status, error, drafts, created_at AS "createdAt\""""
+    instructor, focus, mode, ai, status, error, drafts, created_at AS "createdAt\""""
 
 
 def get(conn, key):
@@ -306,7 +308,7 @@ def publish(conn, row):
         id="video",
         title=PurePosixPath(row["name"]).name,
         instructor=row["instructor"],
-        notes=f"AI draft from {time_label(row['start_ms'])}–{time_label(row['end_ms'])}"
+        notes=f"AI draft by {NAMES[row['ai']]} from {time_label(row['start_ms'])}–{time_label(row['end_ms'])}"
         + (f". Focus: {row['focus']}" if row["focus"] else ""),
     )
     drafts = create_drafts(conn, techniques, states, source)
@@ -342,7 +344,7 @@ def publish_run(conn, request, run) -> bool:
         id="video",
         title=PurePosixPath(run["name"]).name,
         instructor=request["instructor"],
-        notes="AI draft from the whole video"
+        notes=f"AI draft by {NAMES[request['ai']]} from the whole video"
         + (f". Focus: {request['focus']}" if request["focus"] else ""),
     )
     replaced = 0
@@ -417,8 +419,8 @@ def create(data: Request_, request: Request, conn: Database):
     if mode == "local-only":
         raise HTTPException(409, "This video is set to local only.")
     return conn.execute(
-        f"""INSERT INTO analyses(video_id,name,start_ms,end_ms,instructor,focus,mode)
-            VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING {FIELDS}""",
+        f"""INSERT INTO analyses(video_id,name,start_ms,end_ms,instructor,focus,mode,ai)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {FIELDS}""",
         (
             data.videoId,
             name,
@@ -427,6 +429,7 @@ def create(data: Request_, request: Request, conn: Database):
             data.instructor.strip(),
             data.focus.strip(),
             mode,
+            data.ai,
         ),
     ).fetchone()
 

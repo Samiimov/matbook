@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { aiNames } from './AiChoice'
 import { request } from './api'
 import { count, post, SendReview, type JobState } from './SendReview'
 
@@ -64,7 +65,7 @@ export function SuggestLinks({
         {state?.active && (
           <>
             <span className="live" role="status">
-              Codex is reading the text…{' '}
+              {aiNames[state.ai ?? 'codex']} is reading the text…{' '}
               {state.total > 1 && `${state.done} of ${state.total} calls done`}
             </span>
             <button className="chip" onClick={stop}>
@@ -111,7 +112,7 @@ export function SuggestLinks({
       {asking && (
         <SendReview
           title="Suggest links"
-          intro="Codex reads the text of this instructional and suggests boxes and arrows. Nothing you added or changed is touched, and you review every suggestion."
+          intro="The AI reads the text of this instructional and suggests boxes and arrows. Nothing you added or changed is touched, and you review every suggestion."
           sends="the names, positions and cues of its techniques, and the labels of boxes already in the chart"
           offerOwn
           endpoint={endpoint}

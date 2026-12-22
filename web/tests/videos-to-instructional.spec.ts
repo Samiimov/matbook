@@ -103,6 +103,7 @@ test('confirms once, with a limit that follows the choice', async ({
       instructor: 'Roger',
       focus: '',
       maxCalls: 12,
+      ai: 'codex',
     },
   ])
 })
@@ -196,6 +197,8 @@ test('end to end: a folder becomes an instructional', async ({ page }) => {
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('2 videos of 2')
   await dialog.getByLabel('Name').fill('From a folder')
+  await dialog.getByRole('radio', { name: 'Claude' }).check()
+  await expect(dialog).toContainText('Anthropic through your Claude')
   await dialog.getByRole('button', { name: 'Start' }).click()
   const made = page.getByRole('link', { name: 'From a folder' })
   await expect(made).toBeVisible({ timeout: 60000 })
@@ -207,4 +210,8 @@ test('end to end: a folder becomes an instructional', async ({ page }) => {
   })
   await page.locator('summary', { hasText: 'Techniques (' }).click()
   await expect(page.getByTestId('guide').first()).toContainText('Knee Cut Pass')
+  await page.goto('/?view=analyses')
+  await expect(
+    page.getByTestId('analysis').filter({ hasText: 'Part 1/Drill' }).first(),
+  ).toContainText('Claude · ')
 })

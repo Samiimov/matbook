@@ -15,8 +15,8 @@ from pathlib import Path
 
 import httpx
 
-from . import transcribe
-from .codex import Cancelled, CodexError, run_codex
+from . import claude, codex, transcribe
+from .process import AIError, Cancelled
 from .prompt import (
     build_chart_prompt,
     build_combine_prompt,
@@ -39,6 +39,43 @@ SCHEMA = Path(
     os.environ.get("MATBOOK_SCHEMA")
     or Path(__file__).resolve().parents[2] / "server" / "analysis_schema.json"
 )
+
+
+class AIs:
+    """The AIs this runner can use. Each job names the one its owner chose."""
+
+    def __init__(self, codex_bin="codex", claude_bin="claude", model="sonnet"):
+        self.codex_bin, self.claude_bin, self.model = codex_bin, claude_bin, model
+        self.known, self.asked = [], None
+
+    def ready(self, every: float = 60) -> list[str]:
+        """Which are signed in, asked again now and then so a new sign-in is noticed."""
+        if self.asked is None or time.monotonic() - self.asked >= every:
+            self.known = [
+                name
+                for name, signed_in in (
+                    ("codex", codex.signed_in(self.codex_bin)),
+                    ("claude", claude.signed_in(self.claude_bin)),
+                )
+                if signed_in
+            ]
+            self.asked = time.monotonic()
+        return self.known
+
+    def run(self, name: str, prompt, images, schema, tmp, cancelled) -> dict:
+        if name == "claude":
+            return claude.run_claude(
+                prompt,
+                images,
+                schema,
+                tmp,
+                claude_bin=self.claude_bin,
+                model=self.model,
+                cancelled=cancelled,
+            )
+        return codex.run_codex(
+            prompt, images, schema, tmp, codex_bin=self.codex_bin, cancelled=cancelled
+        )
 
 
 class Job:
@@ -90,30 +127,30 @@ class Job:
         return dest
 
 
-def process_text(job: Job, tmp: Path, codex_bin):
-    """A text-only Codex call, no audio and no stills."""
+def process_text(job: Job, tmp: Path, ais: AIs):
+    """A text-only AI call, no audio and no stills."""
     data = job.data
     job.beat("analyzing")
     if job.stop.is_set():
         raise Cancelled()
     prompt = TEXT_PROMPTS[data["kind"]](data["payload"])
-    result = run_codex(
+    result = ais.run(
+        data.get("ai", "codex"),
         prompt,
         [],
         SCHEMA.with_name(f"{data['kind']}_schema.json"),
         tmp,
-        codex_bin=codex_bin,
-        cancelled=job.stop.is_set,
+        job.stop.is_set,
     )
     if job.stop.is_set():
         raise Cancelled()
     job.call("POST", "/result", json=result)
 
 
-def process(job: Job, tmp: Path, transcriber, codex_bin):
+def process(job: Job, tmp: Path, transcriber, ais: AIs):
     data = job.data
     if data.get("kind") in TEXT_PROMPTS:
-        return process_text(job, tmp, codex_bin)
+        return process_text(job, tmp, ais)
     job.beat("transcribing")
     if job.stop.is_set():
         raise Cancelled()
@@ -126,7 +163,7 @@ def process(job: Job, tmp: Path, transcriber, codex_bin):
             else:
                 relative = transcriber(audio)
         except Exception as error:  # Any decoder or model failure is reportable.
-            raise CodexError(f"Transcription failed: {error}") from error
+            raise AIError(f"Transcription failed: {error}") from error
         segments = [
             {
                 "startMs": s["startMs"] + data["startMs"],
@@ -142,7 +179,7 @@ def process(job: Job, tmp: Path, transcriber, codex_bin):
     if job.stop.is_set():
         raise Cancelled()
     if job.mode == "local-only":
-        raise CodexError("This video is now set to local only.")
+        raise AIError("This video is now set to local only.")
     stills, images = [], []
     if job.mode == "transcript-stills":
         (tmp / "stills").mkdir()
@@ -159,20 +196,20 @@ def process(job: Job, tmp: Path, transcriber, codex_bin):
                 break
             images.append(path)
             stills.append(still)
-    result = run_codex(
+    result = ais.run(
+        data.get("ai", "codex"),
         build_prompt(data, segments, stills),
         images,
         SCHEMA,
         tmp,
-        codex_bin=codex_bin,
-        cancelled=job.stop.is_set,
+        job.stop.is_set,
     )
     if job.stop.is_set():
         raise Cancelled()
     job.call("POST", "/result", json=result)
 
 
-def handle(client, data, transcriber, codex_bin, heartbeat_every):
+def handle(client, data, transcriber, ais, heartbeat_every):
     job = Job(client, data)
     alive = threading.Thread(
         target=job.keep_alive, args=(heartbeat_every,), daemon=True
@@ -181,11 +218,11 @@ def handle(client, data, transcriber, codex_bin, heartbeat_every):
     try:
         with tempfile.TemporaryDirectory(prefix="matbook-") as tmp:
             try:
-                process(job, Path(tmp), transcriber, codex_bin)
+                process(job, Path(tmp), transcriber, ais)
                 print(f"Analysis {data['id']}: submitted", flush=True)
             except Cancelled:
                 print(f"Analysis {data['id']}: canceled", flush=True)
-            except (CodexError, RuntimeError, httpx.HTTPError) as error:
+            except (AIError, RuntimeError, httpx.HTTPError) as error:
                 reason = str(error)
                 if isinstance(error, httpx.HTTPStatusError):
                     reason = (
@@ -208,12 +245,13 @@ def run(
     token: str,
     watch: bool,
     transcriber,
-    codex_bin: str = "codex",
+    ais: AIs | None = None,
     transport=None,
     heartbeat_every: float = 60,
     poll_every: float = 10,
 ) -> int:
     """Process jobs until none are left (or forever with watch). Returns jobs handled."""
+    ais = ais or AIs()
     handled = 0
     with httpx.Client(
         base_url=server,
@@ -224,7 +262,8 @@ def run(
         while True:
             try:
                 response = client.post(
-                    "/api/runner/claim", json={"runner": socket.gethostname()}
+                    "/api/runner/claim",
+                    json={"runner": socket.gethostname(), "ais": ais.ready()},
                 )
                 response.raise_for_status()
             except httpx.HTTPError as error:
@@ -242,7 +281,7 @@ def run(
                     return handled
                 time.sleep(poll_every)
                 continue
-            handle(client, response.json(), transcriber, codex_bin, heartbeat_every)
+            handle(client, response.json(), transcriber, ais, heartbeat_every)
             handled += 1
 
 
@@ -287,7 +326,11 @@ def main():
             token,
             args.watch,
             transcribe.from_environment(),
-            os.environ.get("MATBOOK_CODEX_BIN", "codex"),
+            AIs(
+                os.environ.get("MATBOOK_CODEX_BIN") or "codex",
+                os.environ.get("MATBOOK_CLAUDE_BIN") or "claude",
+                os.environ.get("MATBOOK_CLAUDE_MODEL") or "sonnet",
+            ),
             poll_every=max(args.poll, 0.5),
         )
     except httpx.HTTPStatusError as error:
