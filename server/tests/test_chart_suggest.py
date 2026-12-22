@@ -337,3 +337,16 @@ def test_cancel_retry_and_delete(empty, database, lesson):
     empty.post(f"/api/analyses/{job['id']}/retry")
     assert claim(empty).status_code == 204
     assert empty.get(f"{API}/{key}/suggest").status_code == 404
+
+
+def test_guide_deleted_while_codex_writes(empty, database, lesson):
+    _, guide, _, url = setup(empty, database, lesson)
+    queue(empty, url)
+    job = claim(empty).json()
+    with psycopg.connect(database) as conn:
+        conn.execute("DELETE FROM techniques WHERE id=%s", (guide,))
+    cites = [new("N1", "position", "Half Guard", evidence=["S1", "G1"]), PASS]
+    assert answer(empty, job, cites).json()["ok"]
+    (kept,) = empty.get(f"{url}/chart").json()["boxes"]
+    assert kept["label"] == "Half Guard"
+    assert all("techniqueId" not in e for e in kept["evidence"])

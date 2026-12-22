@@ -111,6 +111,13 @@ CHART = {
     ],
 }
 
+ESSAY = {
+    "paragraphs": [
+        {"text": "The pass begins with the underhook.", "evidence": ["S1", "G1"]},
+        {"text": "Only then does the knee slide across.", "evidence": ["S2"]},
+    ]
+}
+
 
 def main():
     argv = sys.argv[1:]
@@ -136,6 +143,7 @@ def main():
         "combine_schema.json": COMBINED,
         "match_schema.json": MATCH,
         "chart_schema.json": CHART,
+        "essay_schema.json": ESSAY,
     }.get(schema, RESULT)
     with open(output, "w") as f:
         f.write("not json" if mode == "invalid" else json.dumps(result))

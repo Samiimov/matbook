@@ -300,7 +300,7 @@ def remove(key: UUID, conn: Database):
     # Its text must not be sent any more.
     conn.execute(
         """UPDATE analyses SET status='canceled', lease_until=NULL
-        WHERE kind='chart' AND target_id=%s AND status = ANY(%s)""",
+        WHERE kind IN ('chart', 'essay') AND target_id=%s AND status = ANY(%s)""",
         (key, list(analysis.ACTIVE)),
     )
     conn.execute("DELETE FROM instructionals WHERE id=%s", (key,))

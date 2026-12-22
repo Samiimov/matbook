@@ -70,6 +70,9 @@ export function useChart(id: string) {
   }, [endpoint])
   useEffect(() => {
     reload()
+    // The same chart may be open, and changed, in another tab.
+    window.addEventListener('focus', reload)
+    return () => window.removeEventListener('focus', reload)
   }, [reload])
   const act: ChartActions = async (method, path, body) => {
     try {

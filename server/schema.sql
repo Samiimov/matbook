@@ -261,3 +261,11 @@ CREATE TABLE IF NOT EXISTS instructional_rejections (
     key text NOT NULL,
     PRIMARY KEY (instructional_id, key)
 );
+
+-- A short text about an instructional, written by Codex and editable by the owner.
+-- "previous" holds the version the last rewrite replaced.
+CREATE TABLE IF NOT EXISTS instructional_essays (
+    instructional_id uuid PRIMARY KEY REFERENCES instructionals ON DELETE CASCADE,
+    current jsonb NOT NULL,
+    previous jsonb
+);

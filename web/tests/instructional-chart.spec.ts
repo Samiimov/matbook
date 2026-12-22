@@ -695,3 +695,98 @@ test('the forms are folded, except when there is nothing yet', async ({
   await expect(outline(page)).toContainText('Mount')
   await expect(page.getByLabel('Box label')).toBeVisible()
 })
+
+test('the mouse wheel zooms toward the pointer', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  const scrolled = () => page.evaluate(() => window.scrollY)
+  const top = await scrolled()
+  const start = await zoomOf(page)
+  const before = (await node(page, 'b3').boundingBox())!
+  const x = before.x + before.width / 2
+  const y = before.y + before.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, -200)
+  await expect.poll(() => zoomOf(page)).toBeGreaterThan(start)
+  // The box under the pointer stays under it, and the page does not move.
+  const after = (await node(page, 'b3').boundingBox())!
+  expect(Math.abs(after.x + after.width / 2 - x)).toBeLessThan(3)
+  expect(Math.abs(after.y + after.height / 2 - y)).toBeLessThan(3)
+  expect(await scrolled()).toBe(top)
+  const near = await zoomOf(page)
+  await page.mouse.wheel(0, 400)
+  await expect.poll(() => zoomOf(page)).toBeLessThan(near)
+  // Beside the chart, the wheel scrolls the page as usual.
+  await page.mouse.move(10, 450)
+  await page.mouse.wheel(0, -200)
+  await expect.poll(scrolled).not.toBe(top)
+})
+
+test('the chart opens on its own in another tab', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  const calls: string[] = []
+  await context.route('**/api/instructionals/ins-1', (r) =>
+    r.fulfill({ json: detail() }),
+  )
+  await context.route('**/api/instructionals/ins-1/chart**', (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({ json: { boxes, arrows } })
+    calls.push(r.request().method())
+    return r.fulfill({ status: 204 })
+  })
+  const opening = context.waitForEvent('page')
+  await page.getByRole('link', { name: 'Open in a new tab' }).click()
+  const tab = await opening
+  await tab.setViewportSize({ width: 1440, height: 900 })
+  await expect(tab).toHaveURL(/view=flowchart&instructional=ins-1$/)
+  await expect(
+    tab.getByRole('heading', { name: 'Camping Origins' }),
+  ).toBeVisible()
+  await expect(tab.locator('.react-flow__node')).toHaveCount(4)
+  // Only the chart, as large as the window allows without scrolling the page.
+  await expect(tab.getByTestId('outline')).toHaveCount(0)
+  await expect(
+    tab.getByRole('link', { name: 'Open in a new tab' }),
+  ).toHaveCount(0)
+  const canvas = (await tab.locator('.flow-canvas').boundingBox())!
+  expect(canvas.height).toBeGreaterThan(600)
+  expect(
+    await tab.evaluate(
+      () => document.documentElement.scrollHeight <= window.innerHeight,
+    ),
+  ).toBe(true)
+  await tab.getByRole('button', { name: 'Tidy layout' }).click()
+  await expect.poll(() => calls).toEqual(['PUT'])
+  // A change made elsewhere shows up on returning to the tab.
+  boxes[0].label = 'Closed Guard'
+  await tab.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(node(tab, 'b1')).toContainText('Closed Guard')
+  await expect(
+    tab.getByRole('link', { name: 'Back to the instructional' }),
+  ).toHaveAttribute('href', '/?view=instructionals&instructional=ins-1#chart')
+})
+
+test('the chart page works on a phone and explains problems', async ({
+  page,
+}) => {
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await page.goto('/?view=flowchart&instructional=ins-1')
+  await expect(page.locator('.react-flow__node')).toHaveCount(4)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+  boxes.length = 0
+  arrows.length = 0
+  await page.reload()
+  await expect(page.getByText('This flow chart is empty')).toBeVisible()
+  await page.route('**/api/instructionals/gone/chart', (r) =>
+    r.fulfill({ status: 404, json: {} }),
+  )
+  await page.goto('/?view=flowchart&instructional=gone')
+  await expect(page.getByRole('alert')).toContainText('could not be loaded')
+})

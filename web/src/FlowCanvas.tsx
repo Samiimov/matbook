@@ -168,10 +168,13 @@ export default function FlowCanvas({
   chart,
   act,
   instructional,
+  alone = false,
 }: {
   chart: Chart
   act: ChartActions
   instructional: string
+  /** Already on a page of its own. */
+  alone?: boolean
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<BoxNode>(
     toNodes(chart, instructional),
@@ -241,10 +244,8 @@ export default function FlowCanvas({
           }
           nodesConnectable
           deleteKeyCode={null}
-          zoomOnScroll={false}
-          preventScrolling={false}
-          minZoom={0.2}
-          maxZoom={1.5}
+          minZoom={0.1}
+          maxZoom={2}
           {...(phone
             ? {
                 defaultViewport: {
@@ -263,11 +264,21 @@ export default function FlowCanvas({
         <button className="chip" onClick={tidy}>
           Tidy layout
         </button>
+        {!alone && (
+          <a
+            className="original"
+            target="_blank"
+            rel="noreferrer"
+            href={url({ view: 'flowchart', instructional })}
+          >
+            Open in a new tab ↗
+          </a>
+        )}
         <small>
           Click a box to see only its connections. Drag a box to move it, drag
           between the dots to connect, and drag the background to pan. Zoom with
-          the buttons or by pinching. The outline below does everything without
-          dragging.
+          the mouse wheel, the buttons or by pinching.
+          {!alone && ' The outline below does everything without dragging.'}
         </small>
       </div>
     </div>

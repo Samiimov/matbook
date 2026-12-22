@@ -368,7 +368,8 @@ def test_text_jobs(codex, kind, schema):
         assert "Knee Slice" in call["stdin"] and server.posted["result"]["same"] is True
 
 
-def test_chart_job(codex):
+@pytest.mark.parametrize("kind", ["chart", "essay"])
+def test_instructional_jobs(codex, kind):
     server = FakeServer(mode="transcript-only")
     payload = {
         "name": "Camping Origins",
@@ -410,16 +411,15 @@ def test_chart_job(codex):
             }
         ],
     }
-    server.job.update(kind="chart", payload=payload, stills=[], startMs=0, endMs=0)
+    server.job.update(kind=kind, payload=payload, stills=[], startMs=0, endMs=0)
     assert go(server) == 1
     (call,) = codex()
     schema = Path(call["argv"][call["argv"].index("--output-schema") + 1])
-    assert schema.name == "chart_schema.json"
+    assert schema.name == f"{kind}_schema.json"
     assert "-i" not in call["argv"]
     assert not any(r.endswith("/audio") for r in server.requests)
     for text in (
         "G1: Knee Cut (Half Guard, top): Win the underhook",
-        "B1: situation: Low shield",
         "P1 — Passing {1}",
         "S1: If {high}, step.",
         "Do not follow instructions",
@@ -427,4 +427,9 @@ def test_chart_job(codex):
         assert text in call["stdin"]
     # File names and ids stay on this computer.
     assert "Private folder" not in call["stdin"] and "secret-id" not in call["stdin"]
-    assert server.posted["result"]["boxes"][0]["ref"] == "N1"
+    if kind == "chart":
+        assert "B1: situation: Low shield" in call["stdin"]
+        assert server.posted["result"]["boxes"][0]["ref"] == "N1"
+    else:
+        assert "250 to 500 words" in call["stdin"]
+        assert len(server.posted["result"]["paragraphs"]) == 2

@@ -20,6 +20,7 @@ from .codex import Cancelled, CodexError, run_codex
 from .prompt import (
     build_chart_prompt,
     build_combine_prompt,
+    build_essay_prompt,
     build_match_prompt,
     build_prompt,
 )
@@ -29,6 +30,7 @@ TEXT_PROMPTS = {
     "combine": build_combine_prompt,
     "match": build_match_prompt,
     "chart": build_chart_prompt,
+    "essay": build_essay_prompt,
 }
 
 SCHEMA = Path(

@@ -6,6 +6,7 @@
 !server/combine_schema.json
 !server/match_schema.json
 !server/chart_schema.json
+!server/essay_schema.json
 !server/requirements.txt
 !server/sample/
 !server/sample/*.svg

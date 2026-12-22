@@ -11,6 +11,7 @@ import {
 } from './api'
 import { VideoPreview } from './VideoPreview'
 import { ChartEditor } from './ChartEditor'
+import { Essay } from './Essay'
 import { Section } from './Section'
 
 const endpoint = '/api/instructionals'
@@ -263,6 +264,9 @@ function Page({ id }: { id: string }) {
           Save details
         </button>
       </form>
+      <Section id="essay" title="Essay">
+        <Essay id={id} />
+      </Section>
       <Section id="parts" title={`Parts (${data.parts.length})`}>
         {data.parts.map((part) => (
           <article className="setting" data-testid="part" key={part.id}>

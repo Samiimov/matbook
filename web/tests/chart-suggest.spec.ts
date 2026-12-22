@@ -337,4 +337,14 @@ test('end to end: from an analyzed part to reviewed suggestions', async ({
     timeout: 40000,
   })
   await expect(page.getByTestId('box')).toHaveCount(3)
+
+  // The same parts can also be read as a short text.
+  await page.locator('summary', { hasText: 'Essay' }).click()
+  await page.getByRole('button', { name: 'Write essay' }).click()
+  await dialog.getByRole('button', { name: 'Confirm' }).click()
+  const essay = page.getByTestId('essay')
+  await expect(essay).toContainText('begins with the underhook', {
+    timeout: 40000,
+  })
+  await expect(essay).toContainText('the knee slide across')
 })

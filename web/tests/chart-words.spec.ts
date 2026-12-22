@@ -54,7 +54,11 @@ const real = () => ({
   ],
 })
 
-async function open(page: Page, chart: ReturnType<typeof real>) {
+async function open(
+  page: Page,
+  chart: ReturnType<typeof real>,
+  unfolded = false,
+) {
   const saved: { positions: { id: string; x: number; y: number }[] }[] = []
   await page.route('**/api/instructionals/ins-1', (r) =>
     r.fulfill({
@@ -84,6 +88,9 @@ async function open(page: Page, chart: ReturnType<typeof real>) {
   })
   await page.goto('/?view=instructionals&instructional=ins-1#chart')
   await page.locator('.react-flow__node').first().waitFor()
+  // Folded until asked for, also when the chart itself is open.
+  await expect(page.getByTestId('chart-words')).toBeHidden()
+  if (unfolded) await page.locator('summary', { hasText: 'In words' }).click()
   return saved
 }
 const words = (page: Page) => page.getByTestId('chart-words')
@@ -95,7 +102,7 @@ const block = (page: Page, name: string) =>
 test('writes the chart out in words, in the order it is played', async ({
   page,
 }) => {
-  await open(page, real())
+  await open(page, real(), true)
   await expect(words(page).getByRole('heading', { level: 4 })).toHaveText([
     'Open Guard',
     'Over One Leg',
@@ -153,7 +160,7 @@ test('words every kind of arrow, gaps and suggestions', async ({ page }) => {
       line('c', 'a', '', 'alternative'),
     ],
   }
-  await open(page, chart)
+  await open(page, chart, true)
   await expect(block(page, 'Half Guard').getByRole('listitem')).toHaveText([
     'If High shield: use Knee Cut, or use Backstep instead.',
     'If High shield, and then Far arm frames: use Backstep.',
@@ -175,7 +182,7 @@ test('words every kind of arrow, gaps and suggestions', async ({ page }) => {
 
 test('copies the text', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await open(page, real())
+  await open(page, real(), true)
   await words(page).getByRole('button', { name: 'Copy text' }).click()
   await expect(words(page).getByText('Copied')).toBeVisible()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
