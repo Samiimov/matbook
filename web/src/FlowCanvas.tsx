@@ -43,7 +43,7 @@ function BoxView({ data }: NodeProps<BoxNode>) {
         {box.status !== 'accepted' && ` · ${statusLabels[box.status]}`}
       </small>
       <div className="flow-label">{box.label}</div>
-      {box.guide === 'removed' && <small>Guide removed</small>}
+      {box.guide === 'removed' && <small>Technique removed</small>}
       {box.guide === 'linked' && box.techniqueId && (
         <a
           className="nodrag"
@@ -54,7 +54,7 @@ function BoxView({ data }: NodeProps<BoxNode>) {
             chart: instructional,
           })}
         >
-          Open guide
+          Open technique
         </a>
       )}
       <Handle type="source" position={Position.Right} />
@@ -181,6 +181,8 @@ export default function FlowCanvas({
   )
   const [view, setView] = useState<ReactFlowInstance<BoxNode, Step>>()
   const [phone] = useState(onPhone)
+  // Off at first, so looking around never moves or connects anything by accident.
+  const [editing, setEditing] = useState(false)
   // The box whose connections are shown; everything else fades.
   const [focus, setFocus] = useState('')
   const near = new Set([focus])
@@ -213,7 +215,7 @@ export default function FlowCanvas({
   }
   return (
     <div>
-      <div className="flow-canvas">
+      <div className={`flow-canvas${editing ? ' editing' : ''}`}>
         <ReactFlow
           nodes={nodes.map((n) => fade(n, near.has(n.id)))}
           edges={toEdges(chart).map((e) => {
@@ -242,7 +244,8 @@ export default function FlowCanvas({
               label: '',
             })
           }
-          nodesConnectable
+          nodesDraggable={editing}
+          nodesConnectable={editing}
           deleteKeyCode={null}
           minZoom={0.1}
           maxZoom={2}
@@ -261,9 +264,18 @@ export default function FlowCanvas({
         </ReactFlow>
       </div>
       <div className="row">
-        <button className="chip" onClick={tidy}>
-          Tidy layout
+        <button
+          className="chip"
+          aria-pressed={editing}
+          onClick={() => setEditing(!editing)}
+        >
+          {editing ? 'Done editing' : 'Edit chart'}
         </button>
+        {editing && (
+          <button className="chip" onClick={tidy}>
+            Tidy layout
+          </button>
+        )}
         {!alone && (
           <a
             className="original"
@@ -275,10 +287,12 @@ export default function FlowCanvas({
           </a>
         )}
         <small>
-          Click a box to see only its connections. Drag a box to move it, drag
-          between the dots to connect, and drag the background to pan. Zoom with
-          the mouse wheel, the buttons or by pinching.
-          {!alone && ' The outline below does everything without dragging.'}
+          {editing
+            ? 'Drag a box to move it, and drag between the dots to connect. Changes are saved as you make them.'
+            : 'Click a box to see only its connections. Drag to look around, and zoom with the mouse wheel, the buttons or by pinching.'}
+          {editing &&
+            !alone &&
+            ' The sections below do everything without dragging.'}
         </small>
       </div>
     </div>

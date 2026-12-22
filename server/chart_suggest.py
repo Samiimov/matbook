@@ -90,6 +90,10 @@ def guide_choices(conn, key: UUID, include_own: bool) -> list[dict]:
         row = conn.execute(CURRENT_VERSIONS + " AND t.id=%s", (guide["id"],)).fetchone()
         # A combined guide may contain text from a local-only version, so it is not sent.
         reason = exclusion(conn, row, include_own) if row else "it is a combined guide"
+        if row and row["origin"] == "owner" and not include_own:
+            reason = (
+                "you wrote it (tick “Include techniques I wrote myself” to send it)"
+            )
         cues = [s["cue"] for s in row["draft"]["steps"]][:30] if row else []
         choices.append({**guide, "reason": reason, "cues": cues})
     return choices

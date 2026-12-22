@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Re
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import chart_suggest, essay
+from . import chart_suggest, essay, question
 from .combine import TEXT_KINDS
 from .db import Database
 from .events import base, log, plural
@@ -113,6 +113,8 @@ CLAIMABLE = """(run_id IS NULL OR EXISTS (
     SELECT 1 FROM settings WHERE key = 'codex_paused_until' AND value::timestamptz > now()))"""
 CODEX_PAUSE = "interval '30 minutes'"
 SECTION_ATTEMPTS = 2
+# Text jobs about an instructional; each rechecks what may be sent when it is claimed.
+WRITERS = {"chart": chart_suggest, "essay": essay, "question": question}
 
 
 @router.post("/claim")
@@ -132,8 +134,8 @@ def claim(data: Claim, request: Request, conn: Database):
             from .combine_guides import claim_payload
 
             # Text-only jobs need no video file; combine rechecks privacy per version.
-            if row["kind"] in ("chart", "essay"):
-                writer = chart_suggest if row["kind"] == "chart" else essay
+            if row["kind"] in WRITERS:
+                writer = WRITERS[row["kind"]]
                 payload = writer.claim_payload(conn, request.app.state.media_root, row)
             else:
                 payload = claim_payload(conn, row)

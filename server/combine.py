@@ -1,12 +1,12 @@
 """Text-only Codex jobs: duplicate checks (match), combined guides (combine) and flow charts (chart)
-and essays (essay)."""
+essays (essay) and answers (question)."""
 
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
 from .grouping import CURRENT_VERSIONS
 
-TEXT_KINDS = ("combine", "match", "chart", "essay")
+TEXT_KINDS = ("combine", "match", "chart", "essay", "question")
 
 
 def summary_of(draft) -> dict:
@@ -94,6 +94,10 @@ def accept(conn, row, data):
         from .essay import accept_essay
 
         return accept_essay(conn, row, data)
+    if row["kind"] == "question":
+        from .question import accept_question
+
+        return accept_question(conn, row, data)
     from .combine_guides import accept_combined
 
     return accept_combined(conn, row, data)

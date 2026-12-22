@@ -39,8 +39,8 @@ def preview(key: UUID, request: Request, conn: Database):
     calls = -(-size(found[1]) // MAX_CHARS)
     shown = preview_of(found, calls, 1, [found[1]])
     for guide in shown["guides"]:
-        if (guide["reason"] or "").startswith("your own guide"):
-            guide["reason"] = "your own guide"  # there is no option to send it here
+        if (guide["reason"] or "").startswith("you wrote it"):
+            guide["reason"] = "you wrote it"  # there is no option to send it here
     return shown
 
 
@@ -53,17 +53,23 @@ def start(key: UUID, options: Confirmed, request: Request, conn: Database):
     locked(conn, key)
     if job_state(latest_run(conn, "essay", key))["active"]:
         raise HTTPException(409, "The essay is already being written.")
-    found = gather(conn, request.app.state.media_root, key, include_own=False)
-    instructional, parts, guides = found
+    payload = confirmed_payload(conn, request.app.state.media_root, key, options.digest)
+    queue(conn, "essay", key, f"Essay: {payload['name']}", payload)
+    return {"calls": 1}
+
+
+def confirmed_payload(conn, root, key: UUID, seen: str) -> dict:
+    """The text to send, only if it is still exactly what the owner was shown."""
+    instructional, parts, guides = gather(conn, root, key, include_own=False)
     if not size(parts):
         raise HTTPException(409, "No part has a transcript that may be sent.")
     if size(parts) > MAX_CHARS:
         raise HTTPException(409, "This is too much text. Remove some parts first.")
-    if digest(instructional, [parts], guides) != options.digest:
+    if digest(instructional, [parts], guides) != seen:
         raise HTTPException(
             409, "What would be sent has changed. Close this and open it again."
         )
-    payload = {
+    return {
         "run": str(uuid4()),
         "includeOwn": False,
         "name": instructional["name"],
@@ -71,12 +77,14 @@ def start(key: UUID, options: Confirmed, request: Request, conn: Database):
         "parts": label_parts([p for p in parts if p["segments"]])[0],
         "guides": label_guides(guides),
     }
-    conn.execute(
+
+
+def queue(conn, kind: str, key: UUID, name: str, payload: dict) -> UUID:
+    return conn.execute(
         """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,kind,status,payload,target_id)
-        VALUES ('',%s,0,0,'transcript-only','essay','waiting',%s,%s)""",
-        (f"Essay: {instructional['name']}", Jsonb(payload), key),
-    )
-    return {"calls": 1}
+        VALUES ('',%s,0,0,'transcript-only',%s,'waiting',%s,%s) RETURNING id""",
+        (name, kind, Jsonb(payload), key),
+    ).fetchone()["id"]
 
 
 @router.get("/{key}/essay")
@@ -163,25 +171,17 @@ class AIEssay(BaseModel, extra="forbid"):
     paragraphs: list[AIParagraph] = Field(max_length=20)
 
 
-def accept_essay(conn, row, data):
-    def refuse(reason, status="failed"):
-        finish(conn, row["id"], status, reason[:300])
-        return {"ok": False}
+def rejection(error: ValidationError) -> str:
+    first = error.errors()[0]
+    where = ".".join(str(p) for p in first["loc"]) or "result"
+    return f"AI output rejected: {where}: {first['msg']}"[:300]
 
-    try:
-        answer = AIEssay.model_validate(data)
-    except ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(p) for p in first["loc"]) or "result"
-        return refuse(f"AI output rejected: {where}: {first['msg']}")
-    key = row["target_id"]
-    if not conn.execute(
-        "SELECT 1 FROM instructionals WHERE id=%s FOR UPDATE", (key,)
-    ).fetchone():
-        return refuse("The instructional was deleted.", "canceled")
-    sources = sources_of(row["payload"])
+
+def traced(paragraphs, payload) -> tuple[list[dict], int]:
+    """The paragraphs that name a real source, and how many did not."""
+    sources = sources_of(payload)
     kept, dropped = [], 0
-    for paragraph in answer.paragraphs:
+    for paragraph in paragraphs:
         text = " ".join(paragraph.text.replace("\0", "").split())
         evidence = [
             sources[e] for e in dict.fromkeys(paragraph.evidence) if e in sources
@@ -190,6 +190,30 @@ def accept_essay(conn, row, data):
             kept.append({"text": text, "evidence": evidence[:8]})
         elif text:
             dropped += 1
+    return kept, dropped
+
+
+def dropped_note(dropped: int) -> str | None:
+    if not dropped:
+        return None
+    return f"Left out: {dropped} paragraph(s) that could not be traced."
+
+
+def accept_essay(conn, row, data):
+    def refuse(reason, status="failed"):
+        finish(conn, row["id"], status, reason[:300])
+        return {"ok": False}
+
+    try:
+        answer = AIEssay.model_validate(data)
+    except ValidationError as error:
+        return refuse(rejection(error))
+    key = row["target_id"]
+    if not conn.execute(
+        "SELECT 1 FROM instructionals WHERE id=%s FOR UPDATE", (key,)
+    ).fetchone():
+        return refuse("The instructional was deleted.", "canceled")
+    kept, dropped = traced(answer.paragraphs, row["payload"])
     if not kept:
         return refuse("AI output rejected: nothing could be traced to the transcript")
     essay = {
@@ -205,10 +229,5 @@ def accept_essay(conn, row, data):
         (key, Jsonb(essay)),
     )
     touch(conn, key)
-    note = (
-        f"Left out: {dropped} paragraph(s) that could not be traced."
-        if dropped
-        else None
-    )
-    finish(conn, row["id"], "done", note)
+    finish(conn, row["id"], "done", dropped_note(dropped))
     return {"ok": True}

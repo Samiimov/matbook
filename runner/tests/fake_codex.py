@@ -144,6 +144,7 @@ def main():
         "match_schema.json": MATCH,
         "chart_schema.json": CHART,
         "essay_schema.json": ESSAY,
+        "question_schema.json": {"answered": True, **ESSAY},
     }.get(schema, RESULT)
     with open(output, "w") as f:
         f.write("not json" if mode == "invalid" else json.dumps(result))

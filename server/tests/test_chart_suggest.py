@@ -265,7 +265,7 @@ def test_privacy_and_reasons(empty, database, lesson):
         g["id"]: g["reason"]
         for g in empty.post(f"{url}/suggest/preview", json={}).json()["guides"]
     }
-    assert reasons[guide] is None and "own guide" in reasons[own]
+    assert reasons[guide] is None and "you wrote it" in reasons[own]
     ticked = empty.post(f"{url}/suggest/preview", json={"includeOwn": True}).json()
     assert all(g["reason"] is None for g in ticked["guides"])
     # Tightened after confirming: the queued job must not go out.

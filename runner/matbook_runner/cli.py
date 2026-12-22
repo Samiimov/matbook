@@ -23,6 +23,7 @@ from .prompt import (
     build_essay_prompt,
     build_match_prompt,
     build_prompt,
+    build_question_prompt,
 )
 
 # Text-only jobs: no audio and no stills. Each has a schema of the same name.
@@ -31,6 +32,7 @@ TEXT_PROMPTS = {
     "match": build_match_prompt,
     "chart": build_chart_prompt,
     "essay": build_essay_prompt,
+    "question": build_question_prompt,
 }
 
 SCHEMA = Path(

@@ -300,7 +300,7 @@ def remove(key: UUID, conn: Database):
     # Its text must not be sent any more.
     conn.execute(
         """UPDATE analyses SET status='canceled', lease_until=NULL
-        WHERE kind IN ('chart', 'essay') AND target_id=%s AND status = ANY(%s)""",
+        WHERE kind IN ('chart', 'essay', 'question') AND target_id=%s AND status = ANY(%s)""",
         (key, list(analysis.ACTIVE)),
     )
     conn.execute("DELETE FROM instructionals WHERE id=%s", (key,))
@@ -370,7 +370,7 @@ def attach(key: UUID, technique: UUID, request: Request, conn: Database):
     if not conn.execute(
         "SELECT 1 FROM techniques WHERE id=%s", (technique,)
     ).fetchone():
-        raise HTTPException(404, "Unknown guide")
+        raise HTTPException(404, "Unknown technique")
     conn.execute(
         """INSERT INTO instructional_guides(instructional_id,technique_id,origin)
         VALUES (%s,%s,'manual') ON CONFLICT (instructional_id,technique_id)
@@ -511,7 +511,7 @@ def require_guide(conn, technique: UUID):
     if not conn.execute(
         "SELECT 1 FROM techniques WHERE id=%s", (technique,)
     ).fetchone():
-        raise HTTPException(404, "Unknown guide")
+        raise HTTPException(404, "Unknown technique")
 
 
 def chart_arrow(conn, key: UUID, arrow: UUID):
@@ -545,7 +545,7 @@ def add_box(key: UUID, data: NewBox, conn: Database):
     locked(conn, key)
     if data.techniqueId:
         if data.kind != "technique":
-            raise HTTPException(422, "Only a technique box can link a guide.")
+            raise HTTPException(422, "Only a technique box can link a technique.")
         require_guide(conn, data.techniqueId)
     y = data.y
     if y is None:

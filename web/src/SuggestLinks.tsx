@@ -112,7 +112,7 @@ export function SuggestLinks({
         <SendReview
           title="Suggest links"
           intro="Codex reads the text of this instructional and suggests boxes and arrows. Nothing you added or changed is touched, and you review every suggestion."
-          sends="the names, positions and cues of its guides, and the labels of boxes already in the chart"
+          sends="the names, positions and cues of its techniques, and the labels of boxes already in the chart"
           offerOwn
           endpoint={endpoint}
           close={() => setAsking(false)}

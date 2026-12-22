@@ -46,7 +46,7 @@ export function ChartWords({
                     chart: instructional,
                   })}
                 >
-                  Open guide
+                  Open technique
                 </a>
               </>
             )}

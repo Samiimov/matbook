@@ -124,7 +124,7 @@ test('writes the chart out in words, in the order it is played', async ({
     'Next, move to Chest to Chest.',
   ])
   await expect(
-    block(page, 'Over One Leg').getByRole('link', { name: 'Open guide' }),
+    block(page, 'Over One Leg').getByRole('link', { name: 'Open technique' }),
   ).toHaveAttribute('href', /guide=g-a.*chart=ins-1/)
   // A named move jumps to its own part of the text.
   await block(page, 'Open Guard')
@@ -212,6 +212,7 @@ test('tidy layout keeps lines clear of other boxes', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const chart = real()
   const saved = await open(page, chart)
+  await page.getByRole('button', { name: 'Edit chart' }).click()
   await page.getByRole('button', { name: 'Tidy layout' }).click()
   await expect.poll(() => saved.length).toBe(1)
   await page.waitForTimeout(700)
@@ -277,8 +278,10 @@ test('a wide window gives the chart more room', async ({ page }) => {
 test('clicking a box shows only its connections', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await open(page, real())
+  await page.getByRole('button', { name: 'Edit chart' }).click()
   await page.getByRole('button', { name: 'Tidy layout' }).click()
   await page.waitForTimeout(700)
+  await page.getByRole('button', { name: 'Done editing' }).click()
   const node = (id: string) =>
     page.locator(`.react-flow__node[data-id="${id}"]`)
   await node('shield').locator('.flow-label').click()

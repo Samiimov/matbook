@@ -152,7 +152,7 @@ test('shows what is sent and sends nothing until confirmed', async ({
   expect(calls).toEqual(['POST /suggest/preview {"includeOwn":false}'])
 
   await page.getByRole('button', { name: 'Suggest links' }).click()
-  await dialog.getByLabel('Include my own guides').check()
+  await dialog.getByLabel('Include techniques I wrote myself').check()
   await expect.poll(() => calls.at(-1)).toContain('"includeOwn":true')
   await dialog.getByRole('button', { name: 'Confirm' }).click()
   await expect
@@ -347,4 +347,18 @@ test('end to end: from an analyzed part to reviewed suggestions', async ({
     timeout: 40000,
   })
   await expect(essay).toContainText('the knee slide across')
+  // And asked about.
+  await page.locator('summary', { hasText: 'Questions' }).click()
+  await page
+    .getByLabel('Ask about this instructional')
+    .fill('How does it begin?')
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Confirm' }).click()
+  const answer = page.getByTestId('question')
+  await expect(answer).toContainText('begins with the underhook', {
+    timeout: 40000,
+  })
+  await expect(
+    answer.getByRole('button', { name: 'Play Intro.mp4 at 0:00' }),
+  ).toBeVisible()
 })
