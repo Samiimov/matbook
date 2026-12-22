@@ -767,16 +767,6 @@ export function Chapters() {
                         </span>
                       </button>
                       <div className="row chapter-actions">
-                        {result && (
-                          <a href="/?view=analyses">
-                            {analysisLabels[result.status]}
-                          </a>
-                        )}
-                        {result?.drafts.map((d) => (
-                          <a key={d.id} href={url({ view: '', guide: d.id })}>
-                            {d.name}
-                          </a>
-                        ))}
                         {!missing(item) && (
                           <label className="row">
                             <input
@@ -797,9 +787,6 @@ export function Chapters() {
                             />
                             Add to instructional
                           </label>
-                        )}
-                        {done && !result?.drafts.length && (
-                          <small>No drafts found</small>
                         )}
                         {allowed &&
                           !busy &&
@@ -839,6 +826,19 @@ export function Chapters() {
                               </button>
                             </>
                           ))}
+                        {result && (
+                          <a href="/?view=analyses">
+                            {analysisLabels[result.status]}
+                          </a>
+                        )}
+                        {result?.drafts.map((d) => (
+                          <a key={d.id} href={url({ view: '', guide: d.id })}>
+                            {d.name}
+                          </a>
+                        ))}
+                        {done && !result?.drafts.length && (
+                          <small>No drafts found</small>
+                        )}
                       </div>
                       {playing === id && (
                         <VideoPreview

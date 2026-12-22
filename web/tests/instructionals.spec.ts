@@ -399,3 +399,32 @@ test('rename a part', async ({ page }) => {
   await first.getByLabel('Part title').fill('   ')
   await expect(first.getByRole('button', { name: 'Save title' })).toBeDisabled()
 })
+
+test('the instructional checkbox stays in the same place on every chapter', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await chapters(page)
+  await page.unroute('**/api/chapter-analyses')
+  await page.route('**/api/chapter-analyses', (r) =>
+    r.fulfill({
+      json: [
+        {
+          videoId: videos[0].id,
+          startMs: 30000,
+          endMs: 60000,
+          status: 'done',
+          drafts: [{ id: 'g-a', name: 'Pressure Passing Entry' }],
+        },
+      ],
+    }),
+  )
+  await page.reload()
+  await expect(
+    page.getByRole('link', { name: 'Pressure Passing Entry' }),
+  ).toBeVisible()
+  const left = async (title: string) =>
+    (await pick(page, title, 0).boundingBox())!.x
+  expect(await left('Pressure pass')).toBe(await left('Opening'))
+  expect(await left('Finish')).toBe(await left('Opening'))
+})
