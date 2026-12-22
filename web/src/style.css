@@ -702,7 +702,7 @@ nav .links .count {
   overflow: hidden;
 }
 .flow-box {
-  width: 220px;
+  width: 210px;
   padding: 10px 12px;
   background: #fff;
   border: 2px solid #173b33;
@@ -767,4 +767,107 @@ nav .links .count {
   width: 14px;
   height: 14px;
   fill: #173b33;
+}
+.chart-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+.chart-fold > summary {
+  font-size: 18px;
+}
+.chart-fold > form {
+  margin: 0;
+  padding-bottom: 14px;
+}
+.chart-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 12px;
+  border-top: 1px solid #cdd8cf;
+}
+.chart-item > details {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.chart-item summary {
+  padding: 10px 0;
+}
+.chart-item summary small {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.chart-item > .row {
+  padding: 4px 0;
+}
+.chart-details {
+  padding: 0 0 14px 16px;
+}
+.chart-sources a,
+dialog li a {
+  color: #286858;
+  text-decoration: underline;
+}
+.react-flow__node .status-suggested {
+  opacity: 0.85;
+  outline: 2px dotted #286858;
+  outline-offset: 3px;
+}
+.faded {
+  opacity: 0.15;
+}
+@media (min-width: 1100px) {
+  /* Long charts need width more than the rest of the page does. */
+  .flow-canvas {
+    width: calc(100vw - 64px);
+    margin-left: calc(50% - 50vw + 32px);
+    height: 600px;
+  }
+}
+.chart-words section {
+  margin: 14px 0;
+  padding-left: 14px;
+  border-left: 3px solid #cdd8cf;
+  scroll-margin-top: 16px;
+}
+.chart-words h4 {
+  margin: 0;
+}
+.chart-words h4,
+.chart-words li {
+  overflow-wrap: anywhere;
+}
+.chart-words ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+.chart-words li {
+  margin: 4px 0;
+}
+.chart-words a {
+  color: #286858;
+  text-decoration: underline;
+}
+.chart-words section:target {
+  border-left-color: #286858;
+}
+.flow-edge-text {
+  position: absolute;
+  max-width: 130px;
+  padding: 1px 5px;
+  background: #fbfaf6;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.page-section {
+  border-top: 1px solid #cdd8cf;
+}
+.page-section > summary h2 {
+  display: inline;
+  margin: 0;
 }

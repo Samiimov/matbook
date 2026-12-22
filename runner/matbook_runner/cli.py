@@ -17,7 +17,19 @@ import httpx
 
 from . import transcribe
 from .codex import Cancelled, CodexError, run_codex
-from .prompt import build_combine_prompt, build_match_prompt, build_prompt
+from .prompt import (
+    build_chart_prompt,
+    build_combine_prompt,
+    build_match_prompt,
+    build_prompt,
+)
+
+# Text-only jobs: no audio and no stills. Each has a schema of the same name.
+TEXT_PROMPTS = {
+    "combine": build_combine_prompt,
+    "match": build_match_prompt,
+    "chart": build_chart_prompt,
+}
 
 SCHEMA = Path(
     os.environ.get("MATBOOK_SCHEMA")
@@ -75,16 +87,12 @@ class Job:
 
 
 def process_text(job: Job, tmp: Path, codex_bin):
-    """Combine or match: a text-only Codex call, no audio and no stills."""
+    """A text-only Codex call, no audio and no stills."""
     data = job.data
     job.beat("analyzing")
     if job.stop.is_set():
         raise Cancelled()
-    prompt = (
-        build_combine_prompt(data["payload"])
-        if data["kind"] == "combine"
-        else build_match_prompt(data["payload"])
-    )
+    prompt = TEXT_PROMPTS[data["kind"]](data["payload"])
     result = run_codex(
         prompt,
         [],
@@ -100,7 +108,7 @@ def process_text(job: Job, tmp: Path, codex_bin):
 
 def process(job: Job, tmp: Path, transcriber, codex_bin):
     data = job.data
-    if data.get("kind") in ("combine", "match"):
+    if data.get("kind") in TEXT_PROMPTS:
         return process_text(job, tmp, codex_bin)
     job.beat("transcribing")
     if job.stop.is_set():

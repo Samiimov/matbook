@@ -4,6 +4,10 @@ import { explain, request } from './api'
 export type BoxKind = 'position' | 'situation' | 'technique'
 export type ArrowKind = 'leads-to' | 'alternative' | 'counter' | 'prerequisite'
 export type Status = 'suggested' | 'accepted' | 'edited'
+/** Where a suggestion comes from: a moment in a video, or a guide. */
+export type Evidence =
+  | { videoId: string; name: string; startMs: number; endMs: number }
+  | { techniqueId: string; name: string }
 export type Box = {
   id: string
   kind: BoxKind
@@ -13,7 +17,7 @@ export type Box = {
   x: number
   y: number
   status: Status
-  evidence: unknown[]
+  evidence: Evidence[]
 }
 export type Arrow = {
   id: string
@@ -22,7 +26,7 @@ export type Arrow = {
   kind: ArrowKind
   label: string
   status: Status
-  evidence: unknown[]
+  evidence: Evidence[]
 }
 export type Chart = { boxes: Box[]; arrows: Arrow[] }
 export type ChartActions = (
@@ -87,12 +91,16 @@ export function useChart(id: string) {
   return { chart, error, act, reload }
 }
 
-export const LAYER_GAP = 280
-export const ROW_GAP = 140
+export const LAYER_GAP = 270
+/** Extra room after a column when a labelled arrow leaves it. */
+export const LABEL_GAP = 110
+export const ROW_GAP = 150
 
 /**
  * Left-to-right layers by longest path. An arrow that points back to a box already on the
  * path (a cycle) is ignored for placement. Boxes with no arrows share the first layer.
+ * Each box sits as level as it can with the boxes leading to it, and never in the way of a
+ * line that passes its column.
  */
 export function layout(
   boxes: Box[],
@@ -135,11 +143,49 @@ export function layout(
       if (!waiting.get(to)) queue.push(to)
     }
   }
-  const rows = new Map<number, number>()
-  return boxes.map((b) => {
-    const layer = depth.get(b.id)!
-    const row = rows.get(layer) ?? 0
-    rows.set(layer, row + 1)
-    return { id: b.id, x: layer * LAYER_GAP, y: row * ROW_GAP }
-  })
+  const parents = new Map<string, string[]>(boxes.map((b) => [b.id, []]))
+  for (const [from, list] of next)
+    for (const to of list)
+      if (!back.has(`${from}>${to}`)) parents.get(to)!.push(from)
+  const y = new Map<string, number>()
+  const columns: { id: string; y: number }[][] = []
+  const layers = Math.max(0, ...depth.values())
+  for (let layer = 0; layer <= layers; layer++) {
+    const column: { id: string; y: number }[] = []
+    columns.push(column)
+    const wanted = (id: string) => {
+      const from = parents.get(id)!.map((p) => y.get(p)!)
+      return from.length ? from.reduce((a, b) => a + b, 0) / from.length : 0
+    }
+    // How far back this box's lines come from; those boxes go last, below the busy rows.
+    const reach = (id: string) =>
+      Math.max(1, ...parents.get(id)!.map((p) => layer - depth.get(p)!))
+    const members = boxes
+      .filter((b) => depth.get(b.id) === layer)
+      .sort((a, b) => reach(a.id) - reach(b.id) || wanted(a.id) - wanted(b.id))
+    for (const { id } of members) {
+      const between = columns.slice(layer - reach(id) + 1, layer + 1).flat()
+      let at = Math.round(wanted(id) / ROW_GAP) * ROW_GAP
+      while (between.some((other) => Math.abs(other.y - at) < ROW_GAP))
+        at += ROW_GAP
+      y.set(id, at)
+      column.push({ id, y: at })
+    }
+  }
+  const wide = new Set<number>()
+  for (const a of arrows)
+    if (
+      (a.label || a.kind !== 'leads-to') &&
+      known.has(a.from) &&
+      known.has(a.to)
+    )
+      wide.add(Math.min(depth.get(a.from)!, depth.get(a.to)!))
+  const left = [0]
+  for (let layer = 0; layer < layers; layer++)
+    left.push(left[layer] + LAYER_GAP + (wide.has(layer) ? LABEL_GAP : 0))
+  return boxes.map((b) => ({
+    id: b.id,
+    x: left[depth.get(b.id)!],
+    y: y.get(b.id)!,
+  }))
 }

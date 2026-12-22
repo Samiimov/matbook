@@ -119,6 +119,8 @@ test('selection can be cleared and fits a phone', async ({ page }) => {
   ).toBeLessThanOrEqual(375)
 })
 
+const unfold = (page: Page, name: string) =>
+  page.locator('summary', { hasText: name }).click()
 const part = (n: number, extra: object = {}) => ({
   id: `part-${n}`,
   videoId: String(n).repeat(64),
@@ -202,6 +204,8 @@ test('detail shows parts, plays at the start and lists guides in order', async (
     r.fulfill({ contentType: 'image/png', body: pixel }),
   )
   await page.goto('/?view=instructionals&instructional=ins-1')
+  await unfold(page, 'Parts (3)')
+  await unfold(page, 'Guides (2)')
   const parts = page.getByTestId('part')
   await expect(parts).toHaveCount(3)
   await expect(parts.nth(0)).toContainText('Part 1')
@@ -245,6 +249,8 @@ test('edit details, remove a part, detach a guide and delete', async ({
   })
   await page.route('**/api/instructionals', (r) => r.fulfill({ json: [] }))
   await page.goto('/?view=instructionals&instructional=ins-1')
+  await unfold(page, 'Parts (3)')
+  await unfold(page, 'Guides (2)')
   await page.getByLabel('Name').fill('New name')
   await page.getByLabel('Summary').fill('Short')
   await page.getByRole('button', { name: 'Save details' }).click()
@@ -301,6 +307,7 @@ test('attach a guide by searching and show empty and error states', async ({
     }),
   )
   await page.goto('/?view=instructionals&instructional=ins-1')
+  await unfold(page, 'Guides (0)')
   await expect(page.getByText('No guides attached yet')).toBeVisible()
   await page.getByLabel('Find a guide to attach').fill('back')
   await page.getByRole('button', { name: 'Attach Backstep' }).click()
@@ -380,6 +387,7 @@ test('rename a part', async ({ page }) => {
     r.fulfill({ json: detail() }),
   )
   await page.goto('/?view=instructionals&instructional=ins-1')
+  await unfold(page, 'Parts (3)')
   const first = page.getByTestId('part').first()
   await first.getByRole('button', { name: 'Rename' }).click()
   const field = first.getByLabel('Part title')
@@ -469,4 +477,38 @@ test('analyzed techniques are listed below the actions as visible links', async 
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375)
+})
+
+test('sections are folded and remember what was opened', async ({ page }) => {
+  await page.route('**/api/instructionals/ins-1', (r) =>
+    r.fulfill({ json: detail() }),
+  )
+  await page.route('**/api/instructionals/ins-1/chart', (r) =>
+    r.fulfill({ json: { boxes: [], arrows: [] } }),
+  )
+  const address = '/?view=instructionals&instructional=ins-1'
+  await page.goto(address)
+  for (const name of ['Parts (3)', 'Guides (2)', 'Flow chart'])
+    await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.getByTestId('part')).toHaveCount(0)
+  await expect(page.getByTestId('guide')).toHaveCount(0)
+  await expect(page.getByText('No boxes yet')).toHaveCount(0)
+  await page.locator('summary', { hasText: 'Guides (2)' }).press('Enter')
+  await expect(page.getByTestId('guide')).toHaveCount(2)
+  // Lists inside a section fold without closing the section or being remembered as one.
+  await unfold(page, 'Flow chart')
+  await unfold(page, 'Connect two boxes')
+  await unfold(page, 'Connect two boxes')
+  await page.reload()
+  await expect(page.getByTestId('guide')).toHaveCount(2)
+  await expect(page.getByText('No boxes yet')).toBeVisible()
+  await expect(page.getByTestId('part')).toHaveCount(0)
+  await unfold(page, 'Guides (2)')
+  await unfold(page, 'Flow chart')
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Guides (2)' })).toBeVisible()
+  await expect(page.getByTestId('guide')).toHaveCount(0)
+  // A link to the chart opens it.
+  await page.goto(address + '#chart')
+  await expect(page.getByText('No boxes yet')).toBeVisible()
 })

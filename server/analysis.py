@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from .combine import TEXT_KINDS
 from .db import Database, append_revision
 from .editing import same_origin
 from .events import base, log, plural
@@ -41,7 +42,7 @@ class Request_(BaseModel):
         return self
 
 
-FIELDS = """id, name, video_id AS "videoId", start_ms AS "startMs", end_ms AS "endMs",
+FIELDS = """id, kind, target_id AS "targetId", name, video_id AS "videoId", start_ms AS "startMs", end_ms AS "endMs",
     instructor, focus, mode, status, error, drafts, created_at AS "createdAt\""""
 
 
@@ -433,7 +434,7 @@ def create(data: Request_, request: Request, conn: Database):
 @router.get("")
 def listing(conn: Database):
     return conn.execute(
-        f"SELECT {FIELDS} FROM analyses WHERE run_id IS NULL AND kind = 'section' ORDER BY created_at DESC LIMIT 200"
+        f"SELECT {FIELDS} FROM analyses WHERE run_id IS NULL AND kind IN ('section', 'chart') ORDER BY created_at DESC LIMIT 200"
     ).fetchall()
 
 
@@ -474,9 +475,11 @@ def retry(key: UUID, conn: Database):
     ):
         raise HTTPException(409, "A newer chapter analysis exists. Check Chapters.")
     conn.execute(
-        """UPDATE analyses SET status='preparing', error=NULL, result=NULL,
+        # Text-only jobs have no video to prepare; the runner's claim rechecks their privacy.
+        """UPDATE analyses SET error=NULL, status=CASE WHEN kind = ANY(%s)
+                   THEN 'waiting' ELSE 'preparing' END, result=NULL,
                runner=NULL, lease_until=NULL
            WHERE id=%s AND status = ANY(%s) AND published_at IS NULL""",
-        (key, list(RETRYABLE)),
+        (list(TEXT_KINDS), key, list(RETRYABLE)),
     )
     return get(conn, key)

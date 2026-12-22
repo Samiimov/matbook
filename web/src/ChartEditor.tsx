@@ -1,5 +1,15 @@
-import { lazy, Suspense, useId, useState, type ReactNode } from 'react'
-import { url } from './api'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useState,
+  type ReactNode,
+} from 'react'
+import { clock, url } from './api'
+import { ChartWords } from './ChartWords'
+import { SuggestLinks } from './SuggestLinks'
+import { VideoPreview } from './VideoPreview'
 import {
   boxLabels,
   kindLabels,
@@ -10,6 +20,7 @@ import {
   type Box,
   type BoxKind,
   type ChartActions,
+  type Evidence,
 } from './chart'
 
 // The diagram library is large, so it loads only when a chart with boxes is opened.
@@ -63,6 +74,157 @@ function Confirm({
   )
 }
 
+/** The moments and guides a suggestion was based on, so it can be checked. */
+function Sources({
+  evidence,
+  instructional,
+}: {
+  evidence: Evidence[]
+  instructional: string
+}) {
+  const [playing, setPlaying] = useState<number>()
+  if (!evidence.length) return null
+  const shown = playing === undefined ? undefined : evidence[playing]
+  return (
+    <div className="chart-sources">
+      <small>Based on:</small>
+      {evidence.map((e, i) => {
+        const name = e.name.split('/').pop()
+        return 'videoId' in e ? (
+          <button
+            key={i}
+            className="chip"
+            aria-label={`Play ${name} at ${clock(e.startMs)}`}
+            aria-expanded={playing === i}
+            title={e.name}
+            onClick={() => setPlaying(playing === i ? undefined : i)}
+          >
+            ▶ {clock(e.startMs)}
+          </button>
+        ) : (
+          <a
+            key={i}
+            href={url({
+              view: '',
+              instructional: '',
+              guide: e.techniqueId,
+              chart: instructional,
+            })}
+          >
+            {name}
+          </a>
+        )
+      })}
+      {shown && 'videoId' in shown && (
+        <VideoPreview
+          key={playing}
+          videoId={shown.videoId}
+          startMs={shown.startMs}
+          controls
+          playsInline
+          autoPlay
+        />
+      )}
+    </div>
+  )
+}
+
+/** One click each: a rejected suggestion can still be added by hand. */
+function Decide({ path, act }: { path: string; act: ChartActions }) {
+  return (
+    <>
+      <button
+        className="chip"
+        onClick={() => act('PATCH', path, { status: 'accepted' })}
+      >
+        Accept
+      </button>
+      <button className="chip" onClick={() => act('DELETE', path)}>
+        Reject
+      </button>
+    </>
+  )
+}
+
+/** A hidden video would keep playing its sound. */
+const quiet = (fold: HTMLDetailsElement) => {
+  if (!fold.open) fold.querySelectorAll('video').forEach((v) => v.pause())
+}
+/** A closed list with its count. It opens by itself while something in it needs a review. */
+function Folded({
+  title,
+  items,
+  children,
+}: {
+  title: string
+  items: (Box | Arrow)[]
+  children: ReactNode
+}) {
+  const waiting = items.some((item) => item.status === 'suggested')
+  const [open, setOpen] = useState(waiting)
+  useEffect(() => {
+    if (waiting) setOpen(true)
+  }, [waiting])
+  if (!items.length) return null
+  return (
+    <details
+      className="chart-fold"
+      open={open}
+      onToggle={(e) => {
+        // Lines inside fold too; only this list's own toggle counts.
+        if (e.target !== e.currentTarget) return
+        setOpen(e.currentTarget.open)
+        quiet(e.currentTarget)
+      }}
+    >
+      <summary>
+        {title} ({items.length})
+      </summary>
+      <ul className="chart-list">{children}</ul>
+    </details>
+  )
+}
+
+/** One line that opens to its details; a suggestion can be judged without opening it. */
+function Item({
+  item,
+  path,
+  testId,
+  title,
+  facts,
+  act,
+  children,
+}: {
+  item: Box | Arrow
+  path: string
+  testId: string
+  title: ReactNode
+  facts: (string | false)[]
+  act: ChartActions
+  children: ReactNode
+}) {
+  return (
+    <li className="chart-item" data-testid={testId}>
+      <details onToggle={(e) => quiet(e.currentTarget)}>
+        <summary>
+          <span className="chart-text">{title}</span>{' '}
+          <small>
+            {[...facts, item.status !== 'accepted' && statusLabels[item.status]]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+        </summary>
+        <div className="chart-details">{children}</div>
+      </details>
+      {item.status === 'suggested' && (
+        <span className="row">
+          <Decide path={path} act={act} />
+        </span>
+      )}
+    </li>
+  )
+}
+
 function BoxRow({
   box,
   guides,
@@ -95,7 +257,14 @@ function BoxRow({
       setDraft(undefined)
   }
   return (
-    <li className="setting" data-testid="box">
+    <Item
+      item={box}
+      path={`/boxes/${box.id}`}
+      testId="box"
+      title={box.label}
+      facts={[boxLabels[box.kind], box.guide === 'removed' && 'Guide removed']}
+      act={act}
+    >
       {draft ? (
         <form
           onSubmit={(e) => {
@@ -147,12 +316,6 @@ function BoxRow({
         </form>
       ) : (
         <>
-          <strong className="chart-text">{box.label}</strong>
-          <br />
-          <small>
-            {boxLabels[box.kind]} · {statusLabels[box.status]}
-            {box.guide === 'removed' && ' · Guide removed'}
-          </small>
           <div className="row">
             {box.guide === 'linked' && box.techniqueId && (
               <a
@@ -186,25 +349,36 @@ function BoxRow({
                 >
                   Edit
                 </button>
-                <button className="chip" onClick={() => setConfirming(true)}>
-                  Delete
-                </button>
+                {box.status !== 'suggested' && (
+                  <button className="chip" onClick={() => setConfirming(true)}>
+                    Delete
+                  </button>
+                )}
               </>
             )}
           </div>
+          <Sources
+            // Its own guide has a link above already.
+            evidence={box.evidence.filter(
+              (e) => 'videoId' in e || e.techniqueId !== box.techniqueId,
+            )}
+            instructional={instructional}
+          />
         </>
       )}
-    </li>
+    </Item>
   )
 }
 
 function ArrowRow({
   arrow,
   names,
+  instructional,
   act,
 }: {
   arrow: Arrow
   names: Map<string, string>
+  instructional: string
   act: ChartActions
 }) {
   const [draft, setDraft] = useState<{ label: string; kind: ArrowKind }>()
@@ -221,7 +395,14 @@ function ArrowRow({
       setDraft(undefined)
   }
   return (
-    <li className="setting" data-testid="arrow">
+    <Item
+      item={arrow}
+      path={`/arrows/${arrow.id}`}
+      testId="arrow"
+      title={`${names.get(arrow.from)} → ${names.get(arrow.to)}`}
+      facts={[kindLabels[arrow.kind], !!arrow.label && `“${arrow.label}”`]}
+      act={act}
+    >
       {draft ? (
         <form
           onSubmit={(e) => {
@@ -257,18 +438,6 @@ function ArrowRow({
         </form>
       ) : (
         <>
-          <span className="chart-text">
-            {names.get(arrow.from)} → {names.get(arrow.to)} (
-            {kindLabels[arrow.kind]})
-          </span>
-          {arrow.label && (
-            <>
-              <br />
-              <small className="chart-text">“{arrow.label}”</small>
-            </>
-          )}
-          <br />
-          <small>{statusLabels[arrow.status]}</small>
           <div className="row">
             {confirming ? (
               <Confirm
@@ -286,20 +455,46 @@ function ArrowRow({
                 >
                   Edit
                 </button>
-                <button className="chip" onClick={() => setConfirming(true)}>
-                  Delete
-                </button>
+                {arrow.status !== 'suggested' && (
+                  <button className="chip" onClick={() => setConfirming(true)}>
+                    Delete
+                  </button>
+                )}
               </>
             )}
           </div>
+          <Sources evidence={arrow.evidence} instructional={instructional} />
         </>
       )}
-    </li>
+    </Item>
+  )
+}
+
+/** A form behind a heading, folded like the lists above it. */
+function FoldedForm({
+  title,
+  start = false,
+  children,
+}: {
+  title: string
+  start?: boolean
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(start)
+  return (
+    <details
+      className="chart-fold"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>{title}</summary>
+      {children}
+    </details>
   )
 }
 
 export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
-  const { chart, error, act } = useChart(id)
+  const { chart, error, act, reload } = useChart(id)
   const [kind, setKind] = useState<BoxKind>('position')
   const [label, setLabel] = useState('')
   const [guide, setGuide] = useState('')
@@ -312,24 +507,38 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
   const from = names.has(pair.from) ? pair.from : (boxes[0]?.id ?? '')
   const to = names.has(pair.to) ? pair.to : (boxes[1]?.id ?? '')
   return (
-    <section id="chart">
-      <h2>Flow chart</h2>
+    <>
       {error && <p role="alert">{error}</p>}
       {!chart && !error && <p>Loading…</p>}
+      {chart && (
+        <SuggestLinks
+          id={id}
+          waiting={
+            [...chart.boxes, ...chart.arrows].filter(
+              (item) => item.status === 'suggested',
+            ).length
+          }
+          changed={reload}
+          review={(action) => act('POST', '/suggested', { action })}
+        />
+      )}
       {chart && !!boxes.length && (
         <Suspense fallback={<p>Loading chart…</p>}>
           <FlowCanvas chart={chart} act={act} instructional={id} />
         </Suspense>
       )}
+      {chart && !!boxes.length && (
+        <ChartWords chart={chart} instructional={id} />
+      )}
       {chart && (
         <div data-testid="outline">
           {!boxes.length && (
             <p>
-              No boxes yet. Add a position, a situation or a technique below.
+              No boxes yet. Add a position, a situation or a technique below, or
+              let Codex suggest some.
             </p>
           )}
-          {!!boxes.length && <h3>Boxes</h3>}
-          <ul className="chart-list">
+          <Folded title="Boxes" items={boxes}>
             {boxes.map((b) => (
               <BoxRow
                 key={b.id}
@@ -339,119 +548,138 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
                 act={act}
               />
             ))}
-          </ul>
-          {!!chart.arrows.length && <h3>Arrows</h3>}
-          <ul className="chart-list">
+          </Folded>
+          <Folded title="Arrows" items={chart.arrows}>
             {chart.arrows.map((a) => (
-              <ArrowRow key={a.id} arrow={a} names={names} act={act} />
+              <ArrowRow
+                key={a.id}
+                arrow={a}
+                names={names}
+                instructional={id}
+                act={act}
+              />
             ))}
-          </ul>
+          </Folded>
         </div>
       )}
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault()
-          if (!label.trim()) return
-          const body: Record<string, unknown> = { kind, label: label.trim() }
-          if (kind === 'technique' && guide) body.techniqueId = guide
-          if (await act('POST', '/boxes', body)) {
-            setLabel('')
-            setGuide('')
-          }
-        }}
-      >
-        <h3>Add a box</h3>
-        <Choice
-          label="Box kind"
-          value={kind}
-          onChange={(v) => setKind(v as BoxKind)}
-        >
-          {boxKinds.map((k) => (
-            <option key={k} value={k}>
-              {boxLabels[k]}
-            </option>
-          ))}
-        </Choice>
-        <label>
-          Box label
-          <input
-            maxLength={200}
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </label>
-        {kind === 'technique' && (
-          <Choice
-            label="Link a guide"
-            value={guide}
-            onChange={(v) => setGuide(v)}
-          >
-            <option value="">No guide yet</option>
-            {guides.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </Choice>
-        )}
-        <button className="dark" disabled={!label.trim()}>
-          Add box
-        </button>
-      </form>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault()
-          if (!from || !to || from === to) return
-          const body = { from, to, kind: arrowKind, label: arrowLabel.trim() }
-          if (await act('POST', '/arrows', body)) setArrowLabel('')
-        }}
-      >
-        <h3>Connect two boxes</h3>
-        <Choice
-          label="From"
-          value={from}
-          onChange={(v) => setPair({ from: v, to })}
-        >
-          {boxes.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.label}
-            </option>
-          ))}
-        </Choice>
-        <Choice
-          label="To"
-          value={to}
-          onChange={(v) => setPair({ from, to: v })}
-        >
-          {boxes.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.label}
-            </option>
-          ))}
-        </Choice>
-        <Choice
-          label="Arrow kind"
-          value={arrowKind}
-          onChange={(v) => setArrowKind(v as ArrowKind)}
-        >
-          {arrowKinds.map((k) => (
-            <option key={k} value={k}>
-              {kindLabels[k]}
-            </option>
-          ))}
-        </Choice>
-        <label>
-          Arrow label
-          <input
-            maxLength={200}
-            value={arrowLabel}
-            onChange={(e) => setArrowLabel(e.target.value)}
-          />
-        </label>
-        <button className="dark" disabled={!from || !to || from === to}>
-          Connect
-        </button>
-      </form>
-    </section>
+      {chart && (
+        <>
+          <FoldedForm title="Add a box" start={!boxes.length}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!label.trim()) return
+                const body: Record<string, unknown> = {
+                  kind,
+                  label: label.trim(),
+                }
+                if (kind === 'technique' && guide) body.techniqueId = guide
+                if (await act('POST', '/boxes', body)) {
+                  setLabel('')
+                  setGuide('')
+                }
+              }}
+            >
+              <Choice
+                label="Box kind"
+                value={kind}
+                onChange={(v) => setKind(v as BoxKind)}
+              >
+                {boxKinds.map((k) => (
+                  <option key={k} value={k}>
+                    {boxLabels[k]}
+                  </option>
+                ))}
+              </Choice>
+              <label>
+                Box label
+                <input
+                  maxLength={200}
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                />
+              </label>
+              {kind === 'technique' && (
+                <Choice
+                  label="Link a guide"
+                  value={guide}
+                  onChange={(v) => setGuide(v)}
+                >
+                  <option value="">No guide yet</option>
+                  {guides.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </Choice>
+              )}
+              <button className="dark" disabled={!label.trim()}>
+                Add box
+              </button>
+            </form>
+          </FoldedForm>
+          <FoldedForm title="Connect two boxes">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!from || !to || from === to) return
+                const body = {
+                  from,
+                  to,
+                  kind: arrowKind,
+                  label: arrowLabel.trim(),
+                }
+                if (await act('POST', '/arrows', body)) setArrowLabel('')
+              }}
+            >
+              <Choice
+                label="From"
+                value={from}
+                onChange={(v) => setPair({ from: v, to })}
+              >
+                {boxes.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+              </Choice>
+              <Choice
+                label="To"
+                value={to}
+                onChange={(v) => setPair({ from, to: v })}
+              >
+                {boxes.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+              </Choice>
+              <Choice
+                label="Arrow kind"
+                value={arrowKind}
+                onChange={(v) => setArrowKind(v as ArrowKind)}
+              >
+                {arrowKinds.map((k) => (
+                  <option key={k} value={k}>
+                    {kindLabels[k]}
+                  </option>
+                ))}
+              </Choice>
+              <label>
+                Arrow label
+                <input
+                  maxLength={200}
+                  value={arrowLabel}
+                  onChange={(e) => setArrowLabel(e.target.value)}
+                />
+              </label>
+              <button className="dark" disabled={!from || !to || from === to}>
+                Connect
+              </button>
+            </form>
+          </FoldedForm>
+        </>
+      )}
+    </>
   )
 }
