@@ -889,3 +889,16 @@ dialog li a {
 .essay .chart-sources {
   margin: 0 0 18px;
 }
+.flow-page h1 {
+  margin: 0 0 12px;
+  font-size: 28px;
+  overflow-wrap: anywhere;
+}
+.flow-page {
+  /* The chart gets the room the page would leave empty. */
+  margin: -18px 0 -50px;
+}
+.flow-page .flow-canvas {
+  height: calc(100dvh - 232px);
+  min-height: 360px;
+}

@@ -5,6 +5,7 @@ import { Reader } from './Reader'
 import { Videos } from './Videos'
 import { Chapters } from './Chapters'
 import { Instructionals } from './Instructionals'
+import { FlowPage } from './FlowPage'
 import { Analyses } from './Analyses'
 import { Duplicates } from './Duplicates'
 import { getGuide, request, type Guide } from './api'
@@ -35,6 +36,7 @@ function App() {
     if (view === 'videos') return <Videos />
     if (view === 'chapters') return <Chapters />
     if (view === 'instructionals') return <Instructionals />
+    if (view === 'flowchart') return <FlowPage />
     if (view === 'analyses') return <Analyses />
     if (view === 'duplicates') return <Duplicates />
     if (error) return 'Guide unavailable.'
