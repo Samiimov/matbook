@@ -141,6 +141,12 @@ async function fakeChart(
   return calls
 }
 const outline = (page: Page) => page.getByTestId('outline')
+/** Open Boxes and Arrows, and every line in them. */
+const unfold = async (page: Page) => {
+  await page.getByTestId('box').first().waitFor({ state: 'attached' })
+  for (const summary of await outline(page).locator('summary').all())
+    await summary.click()
+}
 
 test('build a chart by hand', async ({ page }) => {
   const calls = await fakeChart(page)
@@ -162,7 +168,6 @@ test('build a chart by hand', async ({ page }) => {
     'POST /boxes {"kind":"technique","label":"Knee shield pass","techniqueId":"g-a"}',
   )
   await expect(page.getByTestId('box').nth(3)).toContainText('Technique')
-  await expect(page.getByTestId('box').nth(3)).toContainText('Accepted')
   await page.getByLabel('From').selectOption({ label: 'Half Guard' })
   await page
     .getByLabel('To', { exact: true })
@@ -171,7 +176,7 @@ test('build a chart by hand', async ({ page }) => {
   await page.getByLabel('Arrow label').fill('if')
   await page.getByRole('button', { name: 'Connect' }).click()
   const arrow = page.getByTestId('arrow').first()
-  await expect(arrow).toContainText('Half Guard → High knee shield (Leads to)')
+  await expect(arrow).toContainText('Half Guard → High knee shield Leads to')
   await expect(arrow).toContainText('if')
   expect(calls[4]).toMatch(
     /^POST \/arrows \{"from":"b100","to":"b101","kind":"leads-to","label":"if"\}$/,
@@ -196,6 +201,7 @@ test('edit and delete from the outline', async ({ page }) => {
       },
     ],
   )
+  await unfold(page)
   const first = page.getByTestId('box').first()
   await first.getByRole('button', { name: 'Edit' }).click()
   await first
@@ -250,6 +256,7 @@ test('guide links and removed guides', async ({ page }) => {
     }),
   ])
   await expect(page.getByTestId('box')).toHaveCount(2)
+  await unfold(page)
   const [linked, removed] = await page.getByTestId('box').all()
   await expect(
     linked.getByRole('link', { name: 'Open guide' }),
@@ -310,6 +317,7 @@ test('long labels fit a phone', async ({ page }) => {
     ],
   )
   await expect(page.getByTestId('box')).toHaveCount(2)
+  await unfold(page)
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375)
@@ -557,6 +565,7 @@ test('a guide opened from the chart offers a way back', async ({ page }) => {
   await page.route('**/api/instructionals/by-guide/g-a', (r) =>
     r.fulfill({ json: [] }),
   )
+  await unfold(page)
   await page
     .getByTestId('box')
     .filter({ hasText: 'Knee shield pass' })
@@ -639,4 +648,28 @@ test('the zoom buttons are visible and sized for touch', async ({ page }) => {
       .locator('svg')
       .evaluate((e) => e.getBoundingClientRect().width),
   ).toBeGreaterThan(6)
+})
+
+test('boxes and arrows stay folded until opened', async ({ page }) => {
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  const section = page.locator('summary', { hasText: 'Boxes (4)' })
+  await expect(section).toBeVisible()
+  await expect(page.locator('summary', { hasText: 'Arrows (3)' })).toBeVisible()
+  const first = page.getByTestId('box').first()
+  await expect(first).toBeHidden()
+  await section.press('Enter')
+  await expect(first).toBeVisible()
+  // One line each: the name and its kind.
+  const edit = first.getByRole('button', { name: 'Edit' })
+  await expect(edit).toBeHidden()
+  expect((await first.boundingBox())!.height).toBeLessThan(60)
+  await first.locator('summary').click()
+  await expect(edit).toBeVisible()
+  // It stays open after a change.
+  await edit.click()
+  await first.getByLabel('Label', { exact: true }).fill('Closed Guard')
+  await first.getByRole('button', { name: 'Save' }).click()
+  await expect(first.locator('summary')).toContainText('Closed Guard')
+  await expect(edit).toBeVisible()
 })

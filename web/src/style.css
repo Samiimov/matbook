@@ -769,7 +769,38 @@ nav .links .count {
   fill: #173b33;
 }
 .chart-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
   margin-top: 8px;
+}
+.chart-fold > summary {
+  font-size: 18px;
+}
+.chart-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 12px;
+  border-top: 1px solid #cdd8cf;
+}
+.chart-item > details {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.chart-item summary {
+  padding: 10px 0;
+}
+.chart-item summary small {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.chart-item > .row {
+  padding: 4px 0;
+}
+.chart-details {
+  padding: 0 0 14px 16px;
 }
 .chart-sources a,
 dialog li a {

@@ -1,4 +1,11 @@
-import { lazy, Suspense, useId, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useState,
+  type ReactNode,
+} from 'react'
 import { clock, url } from './api'
 import { ChartWords } from './ChartWords'
 import { SuggestLinks } from './SuggestLinks'
@@ -80,7 +87,7 @@ function Sources({
   const shown = playing === undefined ? undefined : evidence[playing]
   return (
     <div className="chart-sources">
-      <small>Based on:</small>{' '}
+      <small>Based on:</small>
       {evidence.map((e, i) => {
         const name = e.name.split('/').pop()
         return 'videoId' in e ? (
@@ -139,6 +146,79 @@ function Decide({ path, act }: { path: string; act: ChartActions }) {
   )
 }
 
+/** A closed list with its count. It opens by itself while something in it needs a review. */
+function Folded({
+  title,
+  items,
+  children,
+}: {
+  title: string
+  items: (Box | Arrow)[]
+  children: ReactNode
+}) {
+  const waiting = items.some((item) => item.status === 'suggested')
+  const [open, setOpen] = useState(waiting)
+  useEffect(() => {
+    if (waiting) setOpen(true)
+  }, [waiting])
+  if (!items.length) return null
+  return (
+    <details
+      className="chart-fold"
+      open={open}
+      onToggle={(e) => {
+        // Lines inside fold too; only this list's own toggle counts.
+        if (e.target === e.currentTarget) setOpen(e.currentTarget.open)
+      }}
+    >
+      <summary>
+        {title} ({items.length})
+      </summary>
+      <ul className="chart-list">{children}</ul>
+    </details>
+  )
+}
+
+/** One line that opens to its details; a suggestion can be judged without opening it. */
+function Item({
+  item,
+  path,
+  testId,
+  title,
+  facts,
+  act,
+  children,
+}: {
+  item: Box | Arrow
+  path: string
+  testId: string
+  title: ReactNode
+  facts: (string | false)[]
+  act: ChartActions
+  children: ReactNode
+}) {
+  return (
+    <li className="chart-item" data-testid={testId}>
+      <details>
+        <summary>
+          <span className="chart-text">{title}</span>{' '}
+          <small>
+            {[...facts, item.status !== 'accepted' && statusLabels[item.status]]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+        </summary>
+        <div className="chart-details">{children}</div>
+      </details>
+      {item.status === 'suggested' && (
+        <span className="row">
+          <Decide path={path} act={act} />
+        </span>
+      )}
+    </li>
+  )
+}
+
 function BoxRow({
   box,
   guides,
@@ -171,7 +251,14 @@ function BoxRow({
       setDraft(undefined)
   }
   return (
-    <li className="setting" data-testid="box">
+    <Item
+      item={box}
+      path={`/boxes/${box.id}`}
+      testId="box"
+      title={box.label}
+      facts={[boxLabels[box.kind], box.guide === 'removed' && 'Guide removed']}
+      act={act}
+    >
       {draft ? (
         <form
           onSubmit={(e) => {
@@ -223,12 +310,6 @@ function BoxRow({
         </form>
       ) : (
         <>
-          <strong className="chart-text">{box.label}</strong>
-          <br />
-          <small>
-            {boxLabels[box.kind]} · {statusLabels[box.status]}
-            {box.guide === 'removed' && ' · Guide removed'}
-          </small>
           <div className="row">
             {box.guide === 'linked' && box.techniqueId && (
               <a
@@ -250,9 +331,6 @@ function BoxRow({
               />
             ) : (
               <>
-                {box.status === 'suggested' && (
-                  <Decide path={`/boxes/${box.id}`} act={act} />
-                )}
                 <button
                   className="chip"
                   onClick={() =>
@@ -273,10 +351,16 @@ function BoxRow({
               </>
             )}
           </div>
-          <Sources evidence={box.evidence} instructional={instructional} />
+          <Sources
+            // Its own guide has a link above already.
+            evidence={box.evidence.filter(
+              (e) => 'videoId' in e || e.techniqueId !== box.techniqueId,
+            )}
+            instructional={instructional}
+          />
         </>
       )}
-    </li>
+    </Item>
   )
 }
 
@@ -305,7 +389,14 @@ function ArrowRow({
       setDraft(undefined)
   }
   return (
-    <li className="setting" data-testid="arrow">
+    <Item
+      item={arrow}
+      path={`/arrows/${arrow.id}`}
+      testId="arrow"
+      title={`${names.get(arrow.from)} → ${names.get(arrow.to)}`}
+      facts={[kindLabels[arrow.kind], !!arrow.label && `“${arrow.label}”`]}
+      act={act}
+    >
       {draft ? (
         <form
           onSubmit={(e) => {
@@ -341,18 +432,6 @@ function ArrowRow({
         </form>
       ) : (
         <>
-          <span className="chart-text">
-            {names.get(arrow.from)} → {names.get(arrow.to)} (
-            {kindLabels[arrow.kind]})
-          </span>
-          {arrow.label && (
-            <>
-              <br />
-              <small className="chart-text">“{arrow.label}”</small>
-            </>
-          )}
-          <br />
-          <small>{statusLabels[arrow.status]}</small>
           <div className="row">
             {confirming ? (
               <Confirm
@@ -362,9 +441,6 @@ function ArrowRow({
               />
             ) : (
               <>
-                {arrow.status === 'suggested' && (
-                  <Decide path={`/arrows/${arrow.id}`} act={act} />
-                )}
                 <button
                   className="chip"
                   onClick={() =>
@@ -384,7 +460,7 @@ function ArrowRow({
           <Sources evidence={arrow.evidence} instructional={instructional} />
         </>
       )}
-    </li>
+    </Item>
   )
 }
 
@@ -434,8 +510,7 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
               let Codex suggest some.
             </p>
           )}
-          {!!boxes.length && <h3>Boxes</h3>}
-          <ul className="chart-list">
+          <Folded title="Boxes" items={boxes}>
             {boxes.map((b) => (
               <BoxRow
                 key={b.id}
@@ -445,9 +520,8 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
                 act={act}
               />
             ))}
-          </ul>
-          {!!chart.arrows.length && <h3>Arrows</h3>}
-          <ul className="chart-list">
+          </Folded>
+          <Folded title="Arrows" items={chart.arrows}>
             {chart.arrows.map((a) => (
               <ArrowRow
                 key={a.id}
@@ -457,7 +531,7 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
                 act={act}
               />
             ))}
-          </ul>
+          </Folded>
         </div>
       )}
       <form

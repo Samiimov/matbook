@@ -185,6 +185,10 @@ test('accept, reject and check a suggestion', async ({ page }) => {
   await expect(mine.getByRole('button', { name: 'Accept' })).toHaveCount(0)
   const box = page.getByTestId('box').nth(1)
   await expect(box).toContainText('Suggested')
+  // Suggestions can be judged without opening them.
+  await expect(box.getByRole('button', { name: 'Accept' })).toBeVisible()
+  await expect(box.getByRole('button', { name: 'Edit' })).toBeHidden()
+  await box.locator('summary').click()
   await expect(
     box.getByRole('link', { name: 'Knee shield pass' }),
   ).toHaveAttribute('href', /guide=g-a.*chart=ins-1/)
@@ -325,7 +329,7 @@ test('end to end: from an analyzed part to reviewed suggestions', async ({
   await expect(page.getByText('to review')).toHaveCount(0)
   await page.reload()
   await expect(page.getByTestId('arrow')).toHaveCount(2)
-  await expect(page.getByTestId('arrow').first()).toContainText('Accepted')
+  await expect(page.getByTestId('outline')).not.toContainText('Suggested')
   // The same answer again adds nothing.
   await page.getByRole('button', { name: 'Suggest links' }).click()
   await dialog.getByRole('button', { name: 'Confirm' }).click()
