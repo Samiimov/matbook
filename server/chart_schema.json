@@ -1,0 +1,38 @@
+{
+  "$comment": "Matbook flow chart suggestions, version 1. Labels: G guides, B existing boxes, S transcript segments, N new boxes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["boxes", "arrows"],
+  "properties": {
+    "boxes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "kind", "label", "guide", "evidence"],
+        "properties": {
+          "ref": {"type": "string"},
+          "kind": {"type": "string", "enum": ["position", "situation", "technique"]},
+          "label": {"type": "string"},
+          "guide": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "arrows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "kind", "label", "evidence"],
+        "properties": {
+          "from": {"type": "string"},
+          "to": {"type": "string"},
+          "kind": {"type": "string", "enum": ["leads-to", "alternative", "counter", "prerequisite"]},
+          "label": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

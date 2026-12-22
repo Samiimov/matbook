@@ -13,6 +13,8 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Re
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from . import chart_suggest
+from .combine import TEXT_KINDS
 from .db import Database
 from .events import base, log, plural
 from .media import original
@@ -126,13 +128,18 @@ def claim(data: Claim, request: Request, conn: Database):
         ).fetchone()
         if not row:
             return Response(status_code=204)
-        if row["kind"] in ("combine", "match"):
+        if row["kind"] in TEXT_KINDS:
             from .combine_guides import claim_payload
 
             # Text-only jobs need no video file; combine rechecks privacy per version.
-            payload = claim_payload(conn, row)
+            if row["kind"] == "chart":
+                payload = chart_suggest.claim_payload(
+                    conn, request.app.state.media_root, row
+                )
+            else:
+                payload = claim_payload(conn, row)
             if payload is None:
-                block(conn, row["id"], "No version may be sent any more.")
+                block(conn, row["id"], "None of this text may be sent any more.")
                 continue
             mode = "transcript-only"
         else:
@@ -239,7 +246,7 @@ def heartbeat(
     if row and row["runner"] == lease and row["status"] == "canceled":
         return {"mode": row["mode"], "canceled": True}
     row = holder(conn, key, lease)
-    if row["kind"] in ("combine", "match"):
+    if row["kind"] in TEXT_KINDS:
         # Text-only jobs have no video; their privacy was checked when claimed.
         conn.execute("UPDATE analyses SET status=%s WHERE id=%s", (beat.status, key))
         return {"mode": "transcript-only", "canceled": False}
@@ -352,7 +359,7 @@ def result(
     key: UUID, data: Annotated[Any, Body()], conn: Database, lease: Lease = NO_LEASE
 ):
     row = holder(conn, key, lease)
-    if row["kind"] in ("combine", "match"):
+    if row["kind"] in TEXT_KINDS:
         from .combine import accept
 
         return accept(conn, row, data)

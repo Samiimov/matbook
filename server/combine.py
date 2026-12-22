@@ -1,11 +1,11 @@
-"""Text-only Codex jobs: judging a suggestion (match) and writing combined guides (combine)."""
+"""Text-only Codex jobs: duplicate checks (match), combined guides (combine) and flow charts (chart)."""
 
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
 from .grouping import CURRENT_VERSIONS
 
-TEXT_KINDS = ("combine", "match")
+TEXT_KINDS = ("combine", "match", "chart")
 
 
 def summary_of(draft) -> dict:
@@ -85,6 +85,10 @@ def accept(conn, row, data):
         )
         finish(conn, row["id"])
         return {"ok": True}
+    if row["kind"] == "chart":
+        from .chart_suggest import accept_chart
+
+        return accept_chart(conn, row, data)
     from .combine_guides import accept_combined
 
     return accept_combined(conn, row, data)

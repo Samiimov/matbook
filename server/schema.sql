@@ -252,3 +252,12 @@ CREATE TABLE IF NOT EXISTS instructional_arrows (
     CHECK (from_box <> to_box),
     UNIQUE (from_box, to_box, kind)
 );
+
+-- Suggested links. A suggestion remembers the names it was proposed under, so renaming it does
+-- not bring it back, and deleted items are remembered so they are never suggested again.
+ALTER TABLE instructional_boxes ADD COLUMN IF NOT EXISTS suggested_keys text[] NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS instructional_rejections (
+    instructional_id uuid NOT NULL REFERENCES instructionals ON DELETE CASCADE,
+    key text NOT NULL,
+    PRIMARY KEY (instructional_id, key)
+);

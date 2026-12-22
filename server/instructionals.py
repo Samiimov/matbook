@@ -1,5 +1,6 @@
-"""Instructionals: the parts of videos the owner chose, with their guides. No AI involved."""
+"""Instructionals: the parts of videos the owner chose, their guides and flow chart. No AI here."""
 
+import unicodedata
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -296,6 +297,12 @@ def edit(key: UUID, data: Changes, request: Request, conn: Database):
 @router.delete("/{key}", status_code=204, dependencies=write)
 def remove(key: UUID, conn: Database):
     locked(conn, key)
+    # Its text must not be sent any more.
+    conn.execute(
+        """UPDATE analyses SET status='canceled', lease_until=NULL
+        WHERE kind='chart' AND target_id=%s AND status = ANY(%s)""",
+        (key, list(analysis.ACTIVE)),
+    )
     conn.execute("DELETE FROM instructionals WHERE id=%s", (key,))
     return Response(status_code=204)
 
@@ -417,6 +424,7 @@ class BoxChanges(BaseModel, extra="forbid"):
     techniqueId: UUID | None = None
     x: Coordinate | None = None
     y: Coordinate | None = None
+    status: Literal["accepted"] | None = None
 
 
 class NewArrow(BaseModel, extra="forbid"):
@@ -431,6 +439,7 @@ class ArrowChanges(BaseModel, extra="forbid"):
     label: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None
     ) = None
+    status: Literal["accepted"] | None = None
 
 
 class Position(BaseModel, extra="forbid"):
@@ -441,6 +450,51 @@ class Position(BaseModel, extra="forbid"):
 
 class Layout(BaseModel, extra="forbid"):
     positions: list[Position] = Field(min_length=1, max_length=500)
+
+
+class Bulk(BaseModel, extra="forbid"):
+    action: Literal["accept", "reject"]
+
+
+def box_keys(label: str, technique) -> list[str]:
+    """The names a box is recognised by when Codex suggests it again, strongest first."""
+    text = " ".join(unicodedata.normalize("NFKC", label).casefold().split())
+    return [*([f"guide:{technique}"] if technique else []), f"label:{text}"]
+
+
+def reject(conn, key: UUID, keys):
+    """Remember deleted items, so they are never suggested again."""
+    conn.cursor().executemany(
+        "INSERT INTO instructional_rejections VALUES (%s,%s) ON CONFLICT DO NOTHING",
+        [(key, k) for k in keys],
+    )
+
+
+def drop_box(conn, key: UUID, box: UUID):
+    row = conn.execute(
+        "DELETE FROM instructional_boxes WHERE id=%s RETURNING *", (box,)
+    ).fetchone()
+    reject(
+        conn,
+        key,
+        {*box_keys(row["label"], row["technique_id"]), *row["suggested_keys"]},
+    )
+
+
+def drop_arrow(conn, key: UUID, arrow: UUID):
+    row = conn.execute(
+        "DELETE FROM instructional_arrows WHERE id=%s RETURNING *", (arrow,)
+    ).fetchone()
+    reject(conn, key, [f"arrow:{row['from_box']}>{row['to_box']}"])
+
+
+def next_status(current: str, data, content: set[str]) -> str:
+    """Changing a suggestion makes it the owner's; accepting it needs no change."""
+    if data.status:
+        return data.status
+    if current == "suggested" and data.model_fields_set & content:
+        return "edited"
+    return current
 
 
 def chart_box(conn, key: UUID, box: UUID):
@@ -522,13 +576,14 @@ def edit_box(key: UUID, box: UUID, data: BoxChanges, conn: Database):
         require_guide(conn, technique)
     conn.execute(
         """UPDATE instructional_boxes SET kind=%s, label=%s, technique_id=%s, x=%s, y=%s,
-        status=CASE WHEN status='suggested' THEN 'edited' ELSE status END WHERE id=%s""",
+        status=%s WHERE id=%s""",
         (
             kind,
             data.label or current["label"],
             technique,
             current["x"] if data.x is None else data.x,
             current["y"] if data.y is None else data.y,
+            next_status(current["status"], data, {"kind", "label", "techniqueId"}),
             box,
         ),
     )
@@ -540,7 +595,7 @@ def edit_box(key: UUID, box: UUID, data: BoxChanges, conn: Database):
 def remove_box(key: UUID, box: UUID, conn: Database):
     locked(conn, key)
     chart_box(conn, key, box)
-    conn.execute("DELETE FROM instructional_boxes WHERE id=%s", (box,))
+    drop_box(conn, key, box)
     touch(conn, key)
     return Response(status_code=204)
 
@@ -586,11 +641,11 @@ def edit_arrow(key: UUID, arrow: UUID, data: ArrowChanges, conn: Database):
     current = chart_arrow(conn, key, arrow)
     try:
         conn.execute(
-            """UPDATE instructional_arrows SET kind=%s, label=%s,
-            status=CASE WHEN status='suggested' THEN 'edited' ELSE status END WHERE id=%s""",
+            "UPDATE instructional_arrows SET kind=%s, label=%s, status=%s WHERE id=%s",
             (
                 data.kind or current["kind"],
                 current["label"] if data.label is None else data.label,
+                next_status(current["status"], data, {"kind", "label"}),
                 arrow,
             ),
         )
@@ -604,6 +659,33 @@ def edit_arrow(key: UUID, arrow: UUID, data: ArrowChanges, conn: Database):
 def remove_arrow(key: UUID, arrow: UUID, conn: Database):
     locked(conn, key)
     chart_arrow(conn, key, arrow)
-    conn.execute("DELETE FROM instructional_arrows WHERE id=%s", (arrow,))
+    drop_arrow(conn, key, arrow)
+    touch(conn, key)
+    return Response(status_code=204)
+
+
+@router.post("/{key}/chart/suggested", status_code=204, dependencies=write)
+def review_suggested(key: UUID, data: Bulk, conn: Database):
+    """Accept or reject everything still suggested."""
+    locked(conn, key)
+    if data.action == "accept":
+        for table in ("instructional_boxes", "instructional_arrows"):
+            conn.execute(
+                f"UPDATE {table} SET status='accepted' WHERE instructional_id=%s AND status='suggested'",
+                (key,),
+            )
+    else:
+        for row in conn.execute(
+            "SELECT id FROM instructional_arrows WHERE instructional_id=%s AND status='suggested'",
+            (key,),
+        ).fetchall():
+            drop_arrow(conn, key, row["id"])
+        # A suggested box the owner has connected stays, or their arrow would vanish with it.
+        for row in conn.execute(
+            """SELECT id FROM instructional_boxes b WHERE instructional_id=%s AND status='suggested'
+            AND NOT EXISTS (SELECT 1 FROM instructional_arrows WHERE b.id IN (from_box, to_box))""",
+            (key,),
+        ).fetchall():
+            drop_box(conn, key, row["id"])
     touch(conn, key)
     return Response(status_code=204)

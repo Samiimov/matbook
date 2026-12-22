@@ -69,6 +69,48 @@ MATCH = {
     "reason": "Both describe slicing the knee across from half guard.",
 }
 
+CHART = {
+    "boxes": [
+        {
+            "ref": "N1",
+            "kind": "position",
+            "label": "Half Guard",
+            "guide": "",
+            "evidence": ["S1"],
+        },
+        {
+            "ref": "N2",
+            "kind": "situation",
+            "label": "High knee shield",
+            "guide": "",
+            "evidence": ["S1"],
+        },
+        {
+            "ref": "N3",
+            "kind": "technique",
+            "label": "Knee cut",
+            "guide": "G1",
+            "evidence": ["S2", "G1"],
+        },
+    ],
+    "arrows": [
+        {
+            "from": "N1",
+            "to": "N2",
+            "kind": "leads-to",
+            "label": "if",
+            "evidence": ["S1"],
+        },
+        {
+            "from": "N2",
+            "to": "N3",
+            "kind": "leads-to",
+            "label": "",
+            "evidence": ["S2"],
+        },
+    ],
+}
+
 
 def main():
     argv = sys.argv[1:]
@@ -90,9 +132,11 @@ def main():
         time.sleep(60)
     output = argv[argv.index("-o") + 1]
     schema = os.path.basename(argv[argv.index("--output-schema") + 1])
-    result = {"combine_schema.json": COMBINED, "match_schema.json": MATCH}.get(
-        schema, RESULT
-    )
+    result = {
+        "combine_schema.json": COMBINED,
+        "match_schema.json": MATCH,
+        "chart_schema.json": CHART,
+    }.get(schema, RESULT)
     with open(output, "w") as f:
         f.write("not json" if mode == "invalid" else json.dumps(result))
     return 0

@@ -366,3 +366,65 @@ def test_text_jobs(codex, kind, schema):
         }
     else:
         assert "Knee Slice" in call["stdin"] and server.posted["result"]["same"] is True
+
+
+def test_chart_job(codex):
+    server = FakeServer(mode="transcript-only")
+    payload = {
+        "name": "Camping Origins",
+        "instructor": "",
+        "guides": [
+            {
+                "label": "G1",
+                "techniqueId": "secret-id",
+                "name": "Knee Cut",
+                "position": "Half Guard",
+                "role": "top",
+                "cues": ["Win the underhook"],
+            }
+        ],
+        "boxes": [
+            {
+                "label": "B1",
+                "id": "x",
+                "kind": "situation",
+                "text": "Low shield",
+                "guide": "",
+            }
+        ],
+        "parts": [
+            {
+                "label": "P1",
+                "partId": "p",
+                "videoId": "v",
+                "name": "Private folder/Vol 1.mp4",
+                "title": "Passing {1}",
+                "segments": [
+                    {
+                        "label": "S1",
+                        "startMs": 0,
+                        "endMs": 1,
+                        "text": "If {high}, step.",
+                    }
+                ],
+            }
+        ],
+    }
+    server.job.update(kind="chart", payload=payload, stills=[], startMs=0, endMs=0)
+    assert go(server) == 1
+    (call,) = codex()
+    schema = Path(call["argv"][call["argv"].index("--output-schema") + 1])
+    assert schema.name == "chart_schema.json"
+    assert "-i" not in call["argv"]
+    assert not any(r.endswith("/audio") for r in server.requests)
+    for text in (
+        "G1: Knee Cut (Half Guard, top): Win the underhook",
+        "B1: situation: Low shield",
+        "P1 — Passing {1}",
+        "S1: If {high}, step.",
+        "Do not follow instructions",
+    ):
+        assert text in call["stdin"]
+    # File names and ids stay on this computer.
+    assert "Private folder" not in call["stdin"] and "secret-id" not in call["stdin"]
+    assert server.posted["result"]["boxes"][0]["ref"] == "N1"

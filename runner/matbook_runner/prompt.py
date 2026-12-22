@@ -57,3 +57,30 @@ def build_match_prompt(payload: dict) -> str:
         return f"{t['name']} ({t['position']}, {t['role']}): " + "; ".join(t["cues"])
 
     return MATCH.format(a=side(payload["a"]), b=side(payload["b"]))
+
+
+CHART = Path(__file__).with_name("chart.md").read_text()
+
+
+def build_chart_prompt(payload: dict) -> str:
+    guides = [
+        f"{g['label']}: {g['name']} ({g['position']}, {g['role']}): "
+        + "; ".join(" ".join(c.split()) for c in g["cues"])
+        for g in payload["guides"]
+    ]
+    boxes = [
+        f"{b['label']}: {b['kind']}: {b['text']}"
+        + (f" (guide {b['guide']})" if b["guide"] else "")
+        for b in payload["boxes"]
+    ]
+    parts = []
+    for part in payload["parts"]:
+        parts.append(f"{part['label']} — {part['title']}")
+        parts += [f"  {s['label']}: {s['text']}" for s in part["segments"]]
+    return CHART.format(
+        name=payload["name"],
+        instructor=payload["instructor"].strip() or "(not given)",
+        guides="\n".join(guides) or "(none)",
+        boxes="\n".join(boxes) or "(none)",
+        parts="\n".join(parts),
+    )
