@@ -326,6 +326,20 @@ def failure(key: UUID, data: Failure, conn: Database, lease: Lease = NO_LEASE):
             (status, attempts, data.reason, status, key),
         )
         return {"ok": True}
+    if row["chapter_start_ms"] is not None and data.reason.startswith(
+        "Codex usage limit"
+    ):
+        # Many chapters may be queued at once: they wait for the limit instead of all failing.
+        conn.execute(
+            f"""INSERT INTO settings VALUES ('codex_paused_until', (now() + {CODEX_PAUSE})::text)
+                ON CONFLICT (key) DO UPDATE SET value = excluded.value"""
+        )
+        conn.execute(
+            """UPDATE analyses SET status='waiting', error=%s, runner=NULL, lease_until=NULL
+               WHERE id=%s""",
+            (data.reason, key),
+        )
+        return {"ok": True}
     if row["run_id"] is not None:
         log(
             conn,

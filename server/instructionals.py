@@ -364,6 +364,20 @@ def drop(key: UUID, part: UUID, request: Request, conn: Database):
     return detail(conn, request.app.state.media_root, key)
 
 
+@router.post("/{key}/analyses/cancel", dependencies=write)
+def stop_analyses(key: UUID, request: Request, conn: Database):
+    """Stop every chapter analysis of this instructional that has not finished."""
+    locked(conn, key)
+    conn.execute(
+        """UPDATE analyses a SET status='canceled', lease_until=NULL
+        FROM instructional_parts p WHERE p.instructional_id=%s AND a.video_id=p.video_id
+        AND a.kind='section' AND a.run_id IS NULL AND a.published_at IS NULL
+        AND a.start_ms>=p.start_ms AND a.end_ms<=p.end_ms AND a.status = ANY(%s)""",
+        (key, list(analysis.ACTIVE)),
+    )
+    return detail(conn, request.app.state.media_root, key)
+
+
 @router.put("/{key}/guides/{technique}", dependencies=write)
 def attach(key: UUID, technique: UUID, request: Request, conn: Database):
     locked(conn, key)

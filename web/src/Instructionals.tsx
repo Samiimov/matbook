@@ -11,6 +11,7 @@ import {
 } from './api'
 import { VideoPreview } from './VideoPreview'
 import { ChartEditor } from './ChartEditor'
+import { Builds } from './Builds'
 import { Essay } from './Essay'
 import { Questions } from './Questions'
 import { Section } from './Section'
@@ -61,19 +62,23 @@ const home = () => url({ view: 'instructionals', instructional: '' })
 function List() {
   const [items, setItems] = useState<Summary[]>()
   const [error, setError] = useState(false)
-  useEffect(() => {
+  function load() {
     request<Summary[]>(endpoint)
       .then(setItems)
       .catch(() => setError(true))
-  }, [])
+  }
+  useEffect(load, [])
   return (
     <>
       <h1>Instructionals</h1>
       {error && <p role="alert">Could not load the instructionals.</p>}
       {!items && !error && <p>Loading…</p>}
+      <Builds changed={load} />
       {items && !items.length && (
         <p>
-          Nothing here yet. Tick chapters in{' '}
+          Nothing here yet. Open a folder in{' '}
+          <a href={url({ view: 'videos' })}>Videos</a> and choose{' '}
+          <strong>Turn into instructional</strong>, or tick chapters in{' '}
           <a href={url({ view: 'chapters' })}>Chapters</a> and choose{' '}
           <strong>Create instructional</strong>.
         </p>
@@ -221,6 +226,7 @@ function Page({ id }: { id: string }) {
       </>
     )
   if (!data) return <p>Loading…</p>
+  const analyzing = data.parts.filter((p) => p.analysis === 'active').length
   const dirty =
     form.name !== data.name ||
     form.instructor !== data.instructor ||
@@ -265,6 +271,21 @@ function Page({ id }: { id: string }) {
           Save details
         </button>
       </form>
+      {analyzing > 0 && (
+        <div className="row check">
+          <span className="live" role="status">
+            Analyzing: {data.parts.filter((p) => p.analysis === 'done').length}{' '}
+            of {data.parts.length} parts done, {analyzing} to go. Techniques
+            appear as each part finishes.
+          </span>
+          <button
+            className="chip"
+            onClick={() => change('POST', '/analyses/cancel')}
+          >
+            Stop analyzing
+          </button>
+        </div>
+      )}
       <Section id="essay" title="Essay">
         <Essay id={id} />
       </Section>

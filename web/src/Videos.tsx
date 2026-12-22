@@ -11,6 +11,7 @@ import {
   stillCount,
   url,
 } from './api'
+import { BuildDialog } from './BuildDialog'
 import { IndexPreview } from './Chapters'
 import { VideoPreview } from './VideoPreview'
 
@@ -74,6 +75,7 @@ export function Videos() {
   const [analyzing, setAnalyzing] = useState<Video>()
   const [target, setTarget] = useState<string>()
   const [indexing, setIndexing] = useState<Video[]>()
+  const [building, setBuilding] = useState(false)
   const [folder, setFolder] = useState(currentFolder)
   const [query, setQuery] = useState('')
 
@@ -210,6 +212,18 @@ export function Videos() {
               Analyze this folder · {count(below.length, 'video')} ·{' '}
               {analyzed(below)} analyzed
             </button>
+          )}
+          {folder && !words && !!below.length && (
+            <button className="chip wide" onClick={() => setBuilding(true)}>
+              Turn into instructional · find chapters, analyze and collect
+            </button>
+          )}
+          {building && (
+            <BuildDialog
+              folder={folder}
+              videos={below}
+              close={() => setBuilding(false)}
+            />
           )}
           {!words &&
             children.map((f) => {

@@ -379,6 +379,7 @@ def advance_one(database, root, output) -> bool:
 
 
 def work_one(database, root, output) -> bool:
+    from .build import build_one
     from .indexing import index_one
     from .previews import preview_one
 
@@ -388,6 +389,7 @@ def work_one(database, root, output) -> bool:
         or prepare_one(database, root, output)
         or publish_one(database, root, output)
         or advance_one(database, root, output)
+        or build_one(database, root)
         or index_one(database, root)
     )
 
