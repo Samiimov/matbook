@@ -4,6 +4,10 @@ import { explain, request } from './api'
 export type BoxKind = 'position' | 'situation' | 'technique'
 export type ArrowKind = 'leads-to' | 'alternative' | 'counter' | 'prerequisite'
 export type Status = 'suggested' | 'accepted' | 'edited'
+/** Where a suggestion comes from: a moment in a video, or a guide. */
+export type Evidence =
+  | { videoId: string; name: string; startMs: number; endMs: number }
+  | { techniqueId: string; name: string }
 export type Box = {
   id: string
   kind: BoxKind
@@ -13,7 +17,7 @@ export type Box = {
   x: number
   y: number
   status: Status
-  evidence: unknown[]
+  evidence: Evidence[]
 }
 export type Arrow = {
   id: string
@@ -22,7 +26,7 @@ export type Arrow = {
   kind: ArrowKind
   label: string
   status: Status
-  evidence: unknown[]
+  evidence: Evidence[]
 }
 export type Chart = { boxes: Box[]; arrows: Arrow[] }
 export type ChartActions = (

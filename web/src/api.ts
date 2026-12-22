@@ -149,6 +149,8 @@ export const activeAnalysis: AnalysisStatus[] = [
 ]
 export type Analysis = {
   id: string
+  kind?: 'section' | 'chart'
+  targetId?: string | null
   name: string
   startMs: number
   endMs: number

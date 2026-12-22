@@ -29,7 +29,7 @@ type BoxNode = Node<{ box: Box; instructional: string }, 'box'>
 function BoxView({ data }: NodeProps<BoxNode>) {
   const { box, instructional } = data
   return (
-    <div className={`flow-box box-${box.kind}`}>
+    <div className={`flow-box box-${box.kind} status-${box.status}`}>
       <Handle type="target" position={Position.Left} />
       <small>
         {boxLabels[box.kind]}

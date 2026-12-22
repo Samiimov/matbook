@@ -33,7 +33,7 @@
 
 ## Tasks
 
-- [ ] **Task 1: Server.** `chart_suggest.py` (`POST /{id}/suggest/preview`, `POST|GET /{id}/suggest`, `POST /{id}/suggest/cancel`), claim, accept, rejection memory, accept and reject on the chart, `kind`/`targetId` in the analyses list, retry of text jobs. Test: `server/tests/test_chart_suggest.py`.
-- [ ] **Task 2: Runner.** `chart.md`, `build_chart_prompt`, `chart_schema.json`, Dockerfile and `.dockerignore`. Test: `runner/tests/test_runner.py`.
-- [ ] **Task 3: Client.** `SuggestLinks.tsx`, Accept/Reject and source moments in `ChartEditor.tsx`, chart jobs in `Analyses.tsx`. Test: `web/tests/chart-suggest.spec.ts`.
-- [ ] **Task 4: Verification.** README, `test.sh`, full suite with the stand-in Codex end to end, real-data preview on a restored copy without contacting Codex.
+- [x] **Task 1: Server.** `chart_suggest.py` (`POST /{id}/suggest/preview`, `POST|GET /{id}/suggest`, `POST /{id}/suggest/cancel`), claim, accept, rejection memory, accept and reject on the chart, `kind`/`targetId` in the analyses list, retry of text jobs. Test: `server/tests/test_chart_suggest.py`.
+- [x] **Task 2: Runner.** `chart.md`, `build_chart_prompt`, `chart_schema.json`, Dockerfile and `.dockerignore`. Test: `runner/tests/test_runner.py`.
+- [x] **Task 3: Client.** `SuggestLinks.tsx`, Accept/Reject and source moments in `ChartEditor.tsx`, chart jobs in `Analyses.tsx`. Test: `web/tests/chart-suggest.spec.ts`.
+- [x] **Task 4: Verification.** README, `test.sh`, full suite with the stand-in Codex end to end, real-data preview on a restored copy without contacting Codex.

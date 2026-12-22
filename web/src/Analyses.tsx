@@ -314,7 +314,7 @@ export function Analyses() {
       {jobs?.map((job) => (
         <RequestCard key={job.id} job={job} act={post} />
       ))}
-      {!!items?.length && <h2>Sections</h2>}
+      {!!items?.length && <h2>Sections and flow charts</h2>}
       {items?.length === 0 && jobs?.length === 0 && <p>No analyses yet.</p>}
       {items?.map((a) => (
         <article key={a.id} data-testid="analysis">
@@ -323,10 +323,24 @@ export function Analyses() {
             <small>{modeLabels[a.mode]}</small>
           </div>
           <h2>{a.name}</h2>
-          <small>
-            {clock(a.startMs)}–{clock(a.endMs)}
-            {a.instructor && ' · ' + a.instructor}
-          </small>
+          {a.kind === 'chart' ? (
+            <a
+              className="original"
+              href={
+                url({
+                  view: 'instructionals',
+                  instructional: a.targetId ?? '',
+                }) + '#chart'
+              }
+            >
+              Open flow chart
+            </a>
+          ) : (
+            <small>
+              {clock(a.startMs)}–{clock(a.endMs)}
+              {a.instructor && ' · ' + a.instructor}
+            </small>
+          )}
           {a.focus && <p>Focus: {a.focus}</p>}
           {a.error && (
             <p className={a.status === 'done' ? '' : 'problem'}>

@@ -29,6 +29,8 @@ test('analyze a section and review the AI draft', async ({ page }) => {
 
   await row.getByRole('button', { name: 'Analyze part…' }).click()
   const dialog = page.getByRole('dialog')
+  // The video's length is filled in once it loads; typing at that moment would mix the two.
+  await expect(dialog.getByLabel('End (seconds)')).toHaveValue('12')
   await dialog.getByLabel('Start (seconds)').fill('0')
   await dialog.getByLabel('End (seconds)').fill('12')
   await dialog.getByLabel('Instructor').fill('Coach A')

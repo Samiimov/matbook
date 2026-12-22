@@ -768,3 +768,16 @@ nav .links .count {
   height: 14px;
   fill: #173b33;
 }
+.chart-sources {
+  margin-top: 8px;
+}
+.chart-sources a,
+dialog li a {
+  color: #286858;
+  text-decoration: underline;
+}
+.react-flow__node .status-suggested {
+  opacity: 0.85;
+  outline: 2px dotted #286858;
+  outline-offset: 3px;
+}

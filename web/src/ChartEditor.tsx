@@ -1,5 +1,7 @@
 import { lazy, Suspense, useId, useState, type ReactNode } from 'react'
-import { url } from './api'
+import { clock, url } from './api'
+import { SuggestLinks } from './SuggestLinks'
+import { VideoPreview } from './VideoPreview'
 import {
   boxLabels,
   kindLabels,
@@ -10,6 +12,7 @@ import {
   type Box,
   type BoxKind,
   type ChartActions,
+  type Evidence,
 } from './chart'
 
 // The diagram library is large, so it loads only when a chart with boxes is opened.
@@ -60,6 +63,78 @@ function Confirm({
       </button>
       <button onClick={onNo}>Keep</button>
     </span>
+  )
+}
+
+/** The moments and guides a suggestion was based on, so it can be checked. */
+function Sources({
+  evidence,
+  instructional,
+}: {
+  evidence: Evidence[]
+  instructional: string
+}) {
+  const [playing, setPlaying] = useState<number>()
+  if (!evidence.length) return null
+  const shown = playing === undefined ? undefined : evidence[playing]
+  return (
+    <div className="chart-sources">
+      <small>Based on:</small>{' '}
+      {evidence.map((e, i) => {
+        const name = e.name.split('/').pop()
+        return 'videoId' in e ? (
+          <button
+            key={i}
+            className="chip"
+            aria-label={`Play ${name} at ${clock(e.startMs)}`}
+            aria-expanded={playing === i}
+            title={e.name}
+            onClick={() => setPlaying(playing === i ? undefined : i)}
+          >
+            ▶ {clock(e.startMs)}
+          </button>
+        ) : (
+          <a
+            key={i}
+            href={url({
+              view: '',
+              instructional: '',
+              guide: e.techniqueId,
+              chart: instructional,
+            })}
+          >
+            {name}
+          </a>
+        )
+      })}
+      {shown && 'videoId' in shown && (
+        <VideoPreview
+          key={playing}
+          videoId={shown.videoId}
+          startMs={shown.startMs}
+          controls
+          playsInline
+          autoPlay
+        />
+      )}
+    </div>
+  )
+}
+
+/** One click each: a rejected suggestion can still be added by hand. */
+function Decide({ path, act }: { path: string; act: ChartActions }) {
+  return (
+    <>
+      <button
+        className="chip"
+        onClick={() => act('PATCH', path, { status: 'accepted' })}
+      >
+        Accept
+      </button>
+      <button className="chip" onClick={() => act('DELETE', path)}>
+        Reject
+      </button>
+    </>
   )
 }
 
@@ -174,6 +249,9 @@ function BoxRow({
               />
             ) : (
               <>
+                {box.status === 'suggested' && (
+                  <Decide path={`/boxes/${box.id}`} act={act} />
+                )}
                 <button
                   className="chip"
                   onClick={() =>
@@ -186,12 +264,15 @@ function BoxRow({
                 >
                   Edit
                 </button>
-                <button className="chip" onClick={() => setConfirming(true)}>
-                  Delete
-                </button>
+                {box.status !== 'suggested' && (
+                  <button className="chip" onClick={() => setConfirming(true)}>
+                    Delete
+                  </button>
+                )}
               </>
             )}
           </div>
+          <Sources evidence={box.evidence} instructional={instructional} />
         </>
       )}
     </li>
@@ -201,10 +282,12 @@ function BoxRow({
 function ArrowRow({
   arrow,
   names,
+  instructional,
   act,
 }: {
   arrow: Arrow
   names: Map<string, string>
+  instructional: string
   act: ChartActions
 }) {
   const [draft, setDraft] = useState<{ label: string; kind: ArrowKind }>()
@@ -278,6 +361,9 @@ function ArrowRow({
               />
             ) : (
               <>
+                {arrow.status === 'suggested' && (
+                  <Decide path={`/arrows/${arrow.id}`} act={act} />
+                )}
                 <button
                   className="chip"
                   onClick={() =>
@@ -286,12 +372,15 @@ function ArrowRow({
                 >
                   Edit
                 </button>
-                <button className="chip" onClick={() => setConfirming(true)}>
-                  Delete
-                </button>
+                {arrow.status !== 'suggested' && (
+                  <button className="chip" onClick={() => setConfirming(true)}>
+                    Delete
+                  </button>
+                )}
               </>
             )}
           </div>
+          <Sources evidence={arrow.evidence} instructional={instructional} />
         </>
       )}
     </li>
@@ -299,7 +388,7 @@ function ArrowRow({
 }
 
 export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
-  const { chart, error, act } = useChart(id)
+  const { chart, error, act, reload } = useChart(id)
   const [kind, setKind] = useState<BoxKind>('position')
   const [label, setLabel] = useState('')
   const [guide, setGuide] = useState('')
@@ -316,6 +405,18 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
       <h2>Flow chart</h2>
       {error && <p role="alert">{error}</p>}
       {!chart && !error && <p>Loading…</p>}
+      {chart && (
+        <SuggestLinks
+          id={id}
+          waiting={
+            [...chart.boxes, ...chart.arrows].filter(
+              (item) => item.status === 'suggested',
+            ).length
+          }
+          changed={reload}
+          review={(action) => act('POST', '/suggested', { action })}
+        />
+      )}
       {chart && !!boxes.length && (
         <Suspense fallback={<p>Loading chart…</p>}>
           <FlowCanvas chart={chart} act={act} instructional={id} />
@@ -325,7 +426,8 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
         <div data-testid="outline">
           {!boxes.length && (
             <p>
-              No boxes yet. Add a position, a situation or a technique below.
+              No boxes yet. Add a position, a situation or a technique below, or
+              let Codex suggest some.
             </p>
           )}
           {!!boxes.length && <h3>Boxes</h3>}
@@ -343,7 +445,13 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
           {!!chart.arrows.length && <h3>Arrows</h3>}
           <ul className="chart-list">
             {chart.arrows.map((a) => (
-              <ArrowRow key={a.id} arrow={a} names={names} act={act} />
+              <ArrowRow
+                key={a.id}
+                arrow={a}
+                names={names}
+                instructional={id}
+                act={act}
+              />
             ))}
           </ul>
         </div>
