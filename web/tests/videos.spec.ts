@@ -37,9 +37,22 @@ test('browse videos by folder', async ({ page }) => {
   await expect(page.getByTestId('breadcrumb')).toHaveText(
     /Videos\s*›\s*Course$/,
   )
-  await expect(
-    page.getByRole('button', { name: /Analyze this folder/ }),
-  ).toContainText('3 videos')
+  await expect(page.getByText('3 videos · 0 analyzed')).toBeVisible()
+  // The three folder actions look alike: same size, in one style.
+  const looks = await Promise.all(
+    ['Index folder', 'Analyze folder', 'Turn into instructional'].map(
+      async (name) => {
+        const button = page.getByRole('button', { name, exact: true })
+        const { width, height } = (await button.boundingBox())!
+        const style = await button.evaluate((b) => {
+          const s = getComputedStyle(b)
+          return [s.backgroundColor, s.borderRadius, s.fontSize].join()
+        })
+        return `${width}x${height} ${style}`
+      },
+    ),
+  )
+  expect(new Set(looks).size).toBe(1)
   await expect(folders).toHaveText([/Part 1.*2 videos/])
   await expect(videos).toHaveText([/Intro\.mp4/])
 

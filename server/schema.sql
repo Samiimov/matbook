@@ -279,3 +279,17 @@ CREATE TABLE IF NOT EXISTS instructional_questions (
     answer jsonb,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+-- Turning a folder into an instructional: index, create, then queue the chapter analyses.
+CREATE TABLE IF NOT EXISTS instructional_builds (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    instructor text NOT NULL DEFAULT '',
+    focus text NOT NULL DEFAULT '',
+    videos jsonb NOT NULL,
+    max_calls integer NOT NULL,
+    status text NOT NULL DEFAULT 'indexing' CHECK (status IN ('indexing', 'done', 'failed')),
+    note text,
+    instructional_id uuid REFERENCES instructionals ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

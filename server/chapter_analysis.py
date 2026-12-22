@@ -122,13 +122,7 @@ def preview(data: Selection, request: Request, conn: Database):
     return plan(data, request.app.state.media_root, conn)[1]
 
 
-@router.post("", dependencies=write, status_code=202)
-def enqueue(data: Confirmation, request: Request, conn: Database):
-    name, summary, parts = plan(data, request.app.state.media_root, conn)
-    if data.approved != [(a, b) for _, _, a, b in parts]:
-        raise HTTPException(
-            409, "Analysis status changed. Review the selected sections again."
-        )
+def queue_sections(conn, data: Selection, name: str, mode: Mode, parts):
     with conn.cursor() as cursor:
         cursor.executemany(
             """INSERT INTO analyses(video_id,name,instructor,focus,mode,
@@ -139,12 +133,22 @@ def enqueue(data: Confirmation, request: Request, conn: Database):
                     name,
                     data.instructor.strip(),
                     data.focus.strip(),
-                    summary["mode"],
+                    mode,
                     *part,
                 )
                 for part in parts
             ],
         )
+
+
+@router.post("", dependencies=write, status_code=202)
+def enqueue(data: Confirmation, request: Request, conn: Database):
+    name, summary, parts = plan(data, request.app.state.media_root, conn)
+    if data.approved != [(a, b) for _, _, a, b in parts]:
+        raise HTTPException(
+            409, "Analysis status changed. Review the selected sections again."
+        )
+    queue_sections(conn, data, name, summary["mode"], parts)
     return summary
 
 

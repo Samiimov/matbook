@@ -16,6 +16,7 @@ from psycopg.rows import dict_row
 
 from . import (
     analysis,
+    build,
     chapter_analysis,
     chart_suggest,
     combine_guides,
@@ -109,6 +110,7 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     app.include_router(chart_suggest.router)
     app.include_router(essay.router)
     app.include_router(question.router)
+    app.include_router(build.router)
     app.include_router(privacy.router)
     app.include_router(analysis.router)
     app.include_router(chapter_analysis.router)

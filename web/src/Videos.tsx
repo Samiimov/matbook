@@ -11,6 +11,7 @@ import {
   stillCount,
   url,
 } from './api'
+import { BuildDialog } from './BuildDialog'
 import { IndexPreview } from './Chapters'
 import { VideoPreview } from './VideoPreview'
 
@@ -74,6 +75,7 @@ export function Videos() {
   const [analyzing, setAnalyzing] = useState<Video>()
   const [target, setTarget] = useState<string>()
   const [indexing, setIndexing] = useState<Video[]>()
+  const [building, setBuilding] = useState(false)
   const [folder, setFolder] = useState(currentFolder)
   const [query, setQuery] = useState('')
 
@@ -191,13 +193,29 @@ export function Videos() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          {!words && (
-            <button
-              className="chip index-scope"
-              onClick={() => setIndexing(below)}
-            >
-              {folder ? 'Index folder' : 'Index entire library'}
-            </button>
+          {!words && !!below.length && (
+            <>
+              {folder && (
+                <p className="folder-count">
+                  {count(below.length, 'video')} · {analyzed(below)} analyzed
+                </p>
+              )}
+              <div className="folder-actions">
+                <button className="dark" onClick={() => setIndexing(below)}>
+                  {folder ? 'Index folder' : 'Index entire library'}
+                </button>
+                {folder && (
+                  <>
+                    <button className="dark" onClick={() => setTarget(folder)}>
+                      Analyze folder
+                    </button>
+                    <button className="dark" onClick={() => setBuilding(true)}>
+                      Turn into instructional
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
           )}
           {indexing && (
             <IndexPreview
@@ -205,11 +223,12 @@ export function Videos() {
               close={() => setIndexing(undefined)}
             />
           )}
-          {folder && !words && (
-            <button className="dark wide" onClick={() => setTarget(folder)}>
-              Analyze this folder · {count(below.length, 'video')} ·{' '}
-              {analyzed(below)} analyzed
-            </button>
+          {building && (
+            <BuildDialog
+              folder={folder}
+              videos={below}
+              close={() => setBuilding(false)}
+            />
           )}
           {!words &&
             children.map((f) => {
@@ -269,6 +288,12 @@ export function Videos() {
                 <button className="chip" onClick={() => setIndexing([v])}>
                   Index video
                 </button>
+                <a
+                  className="original"
+                  href={url({ view: 'watch', video: v.id })}
+                >
+                  Watch
+                </a>
               </div>
             </article>
           ))}
