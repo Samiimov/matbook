@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AiChoice, aiNames, recipient, useAi } from './AiChoice'
 import {
   type Card,
   type Group,
@@ -76,9 +77,7 @@ export function GroupPanel({ guide }: { guide: Guide }) {
           </a>
         ))}
       </nav>
-      {group.writing && (
-        <p className="live">Writing the combined guide with Codex…</p>
-      )}
+      {group.writing && <p className="live">Writing the combined guide…</p>}
       {group.lastError && !group.writing && (
         <p className="problem">
           The combined guide could not be written: {group.lastError}
@@ -287,6 +286,7 @@ function CombineDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [includeOwn, setIncludeOwn] = useState(false)
+  const choice = useAi()
   const [versions, setVersions] = useState<PreviewVersion[]>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -311,7 +311,7 @@ function CombineDialog({
     const response = await fetch(`/api/groups/${group.id}/combine`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ includeOwn }),
+      body: JSON.stringify({ includeOwn, ai: choice.ai }),
     }).catch(() => null)
     if (response?.ok) return queued()
     setError(
@@ -332,6 +332,7 @@ function CombineDialog({
         </button>
       </div>
       <h2>{group.name}</h2>
+      <AiChoice state={choice} />
       {!versions && !error && <p>Checking the versions…</p>}
       {versions && (
         <>
@@ -348,8 +349,8 @@ function CombineDialog({
           <p className="disclosure">
             The text of {included.length}{' '}
             {included.length === 1 ? 'version' : 'versions'} (names, steps and
-            details) is sent to OpenAI through your Codex subscription: one
-            Codex call. No transcripts, stills or videos.
+            details) is sent to {recipient(choice.ai)}: one {aiNames[choice.ai]}{' '}
+            call. No transcripts, stills or videos.
             {group.combined
               ? ' The current guide is kept as an earlier revision.'
               : ''}

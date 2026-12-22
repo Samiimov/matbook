@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AiChoice, aiNames, recipient, useAi, type Ai } from './AiChoice'
 import { explain, request, url } from './api'
 
 export type JobState = {
@@ -8,6 +9,7 @@ export type JobState = {
   failed: number
   canceled: number
   error: string | null
+  ai?: Ai | null
 }
 type Item = { id: string; name: string; reason: string | null }
 type Preview = {
@@ -34,7 +36,7 @@ export async function post<T>(path: string, body: object) {
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 
-/** Shows exactly what would go to Codex, and what would not. Nothing is sent before Confirm. */
+/** Shows exactly what would go to the AI, and what would not. Nothing is sent before Confirm. */
 export function SendReview({
   title,
   intro,
@@ -53,9 +55,10 @@ export function SendReview({
   extra?: object
   endpoint: string
   close: () => void
-  queued: (digest: string) => void
+  queued: (digest: string, ai: Ai) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const choice = useAi()
   const [includeOwn, setIncludeOwn] = useState(false)
   const [preview, setPreview] = useState<Preview>()
   const [runner, setRunner] = useState(true)
@@ -91,8 +94,9 @@ export function SendReview({
         ...extra,
         ...(offerOwn && { includeOwn }),
         digest: preview.digest,
+        ai: choice.ai,
       })
-      queued(preview.digest)
+      queued(preview.digest, choice.ai)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -123,6 +127,7 @@ export function SendReview({
       <fieldset disabled={busy}>
         <h2>{title}</h2>
         <p>{intro}</p>
+        <AiChoice state={choice} />
         {offerOwn && (
           <label className="row">
             <input
@@ -137,8 +142,10 @@ export function SendReview({
         {preview && (
           <>
             <p>
-              <strong>{count(preview.calls, 'Codex call')}</strong> ·{' '}
-              {count(sent.length, 'part')} · {count(preview.words, 'word')} of
+              <strong>
+                {count(preview.calls, aiNames[choice.ai] + ' call')}
+              </strong>{' '}
+              · {count(sent.length, 'part')} · {count(preview.words, 'word')} of
               transcript · {count(guides.length, 'technique')}
             </p>
             {!!left.length && (
@@ -172,9 +179,9 @@ export function SendReview({
             )}
             {preview.calls > 0 && (
               <p className="disclosure">
-                Sent to OpenAI through your Codex subscription: the
-                instructional's name and instructor, the titles and transcripts
-                of those parts, {sends}. No video, stills or audio.
+                Sent to {recipient(choice.ai)}: the instructional's name and
+                instructor, the titles and transcripts of those parts, {sends}.
+                No video, stills or audio.
               </p>
             )}
             {!preview.calls && (

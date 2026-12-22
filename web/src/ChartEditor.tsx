@@ -484,7 +484,7 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
           {!boxes.length && (
             <p>
               No boxes yet. Add a position, a situation or a technique below, or
-              let Codex suggest some.
+              let an AI suggest some.
             </p>
           )}
           <Folded title="Boxes" items={boxes}>

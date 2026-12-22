@@ -22,15 +22,18 @@ for name in "Course/Intro.mp4" "Course/Part 1/Drill 2.mp4" "Course/Part 1/Drill 
   cp "$MATBOOK_MEDIA_DIR/Series/Training.mp4" "$MATBOOK_MEDIA_DIR/$name"
 done
 (cd runner && uv run -q pytest -q tests)
-chmod +x runner/tests/fake_codex.py
+chmod +x runner/tests/fake_codex.py runner/tests/fake_claude.py
 dt up -d --build --wait
 dt run --rm app python -m pytest -q -p no:cacheprovider server/tests
 # Codex's sandbox must work in the runner container and refuse writes (no model call).
 dt run --rm --no-deps -T --entrypoint sh runner -c \
   'codex sandbox -- true && ! codex sandbox -- sh -c "touch /codex/probe" 2>/dev/null && ! test -e /codex/probe'
 echo "Codex sandbox OK in runner container"
+# The real Claude CLI must start locked down. It is not signed in here, so no model call.
+dt run --rm --no-deps -T --entrypoint python runner - < runner/tests/claude_lockdown.py
+echo "Claude locked down in runner container"
 dt run --rm app python -m server.demo
-(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts tests/auto.spec.ts tests/videos.spec.ts tests/combined.spec.ts tests/group-with.spec.ts tests/chapters.spec.ts tests/chapter-analysis.spec.ts tests/chapter-organization.spec.ts tests/instructionals.spec.ts tests/instructional-chart.spec.ts tests/chart-suggest.spec.ts tests/chart-words.spec.ts tests/essay.spec.ts tests/questions.spec.ts tests/chapter-selection.spec.ts tests/videos-to-instructional.spec.ts tests/videos-watch.spec.ts)
+(cd web && npm run build && npx playwright test tests/library.spec.ts tests/reader.spec.ts && npx playwright test tests/edit.spec.ts tests/media.spec.ts tests/analysis.spec.ts tests/auto.spec.ts tests/videos.spec.ts tests/combined.spec.ts tests/group-with.spec.ts tests/chapters.spec.ts tests/chapter-analysis.spec.ts tests/chapter-organization.spec.ts tests/instructionals.spec.ts tests/instructional-chart.spec.ts tests/chart-suggest.spec.ts tests/chart-words.spec.ts tests/essay.spec.ts tests/questions.spec.ts tests/chapter-selection.spec.ts tests/videos-to-instructional.spec.ts tests/videos-watch.spec.ts tests/ai-choice.spec.ts)
 dt restart
 dt up -d --wait
 python3 - <<'PY'

@@ -11,6 +11,7 @@ import {
   stillCount,
   url,
 } from './api'
+import { AiChoice, aiNames, recipient, useAi } from './AiChoice'
 import { BuildDialog } from './BuildDialog'
 import { IndexPreview } from './Chapters'
 import { VideoPreview } from './VideoPreview'
@@ -376,6 +377,7 @@ function hours(ms: number) {
 function AnalyzeAll({ path, close }: { path: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [again, setAgain] = useState(false)
+  const choice = useAi()
   const [preview, setPreview] = useState<Preview>()
   const [instructor, setInstructor] = useState('')
   const [focus, setFocus] = useState('')
@@ -402,7 +404,7 @@ function AnalyzeAll({ path, close }: { path: string; close: () => void }) {
     const response = await fetch('/api/requests', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, again, instructor, focus }),
+      body: JSON.stringify({ path, again, instructor, focus, ai: choice.ai }),
     }).catch(() => null)
     if (response?.ok) {
       location.assign(url({ view: 'analyses' }))
@@ -424,17 +426,18 @@ function AnalyzeAll({ path, close }: { path: string; close: () => void }) {
         </button>
       </div>
       <h2>{path}</h2>
+      <AiChoice state={choice} />
       {!preview && !error && <p>Checking the videos…</p>}
       {preview && (
         <>
           <p className="disclosure" data-testid="summary">
             {included.length} {included.length === 1 ? 'video' : 'videos'} ·{' '}
-            {hours(preview.totalMs)} · about {preview.sections} Codex{' '}
-            {preview.sections === 1 ? 'call' : 'calls'}.{' '}
+            {hours(preview.totalMs)} · about {preview.sections}{' '}
+            {aiNames[choice.ai]} {preview.sections === 1 ? 'call' : 'calls'}.{' '}
             {preview.sends === 'transcript-stills'
               ? 'Transcripts and up to 24 stills per section'
               : 'Transcripts'}{' '}
-            are sent to OpenAI through your Codex subscription
+            are sent to {recipient(choice.ai)}
             {focus.trim() ? ', with your focus notes' : ''}. Audio stays on your
             computer.
           </p>
@@ -506,6 +509,7 @@ function Analyze({ video, close }: { video: Video; close: () => void }) {
   const [end, setEnd] = useState('')
   const [instructor, setInstructor] = useState('')
   const [focus, setFocus] = useState('')
+  const choice = useAi()
   const [lastSeen, setLastSeen] = useState<string | null>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -541,6 +545,7 @@ function Analyze({ video, close }: { video: Video; close: () => void }) {
         instructor,
         focus,
         mode: video.mode,
+        ai: choice.ai,
       }),
     }).catch(() => null)
     if (response?.ok) {
@@ -636,12 +641,13 @@ function Analyze({ video, close }: { video: Video; close: () => void }) {
           />
         </label>
         <small>{focus.length}/1000</small>
+        <AiChoice state={choice} />
         {!valid && <p>Choose a section of 10 seconds to 20 minutes.</p>}
         {valid && (
           <p className="disclosure">
             Transcript of {clock(lengthMs)} (made on your computer)
-            {stills ? ` and up to ${stills} stills` : ''} will be sent to OpenAI
-            through your Codex subscription
+            {stills ? ` and up to ${stills} stills` : ''} will be sent to{' '}
+            {recipient(choice.ai)}
             {focus.trim() ? ', together with your focus notes' : ''}. Audio
             stays on your computer.
           </p>

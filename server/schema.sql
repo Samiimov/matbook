@@ -293,3 +293,12 @@ CREATE TABLE IF NOT EXISTS instructional_builds (
     instructional_id uuid REFERENCES instructionals ON DELETE CASCADE,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+-- Which AI does the work. Everything before this was Codex.
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS ai text NOT NULL DEFAULT 'codex'
+    CHECK (ai IN ('codex', 'claude'));
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS ai text NOT NULL DEFAULT 'codex'
+    CHECK (ai IN ('codex', 'claude'));
+ALTER TABLE instructional_builds ADD COLUMN IF NOT EXISTS ai text NOT NULL DEFAULT 'codex'
+    CHECK (ai IN ('codex', 'claude'));
+ALTER TABLE runner_seen ADD COLUMN IF NOT EXISTS ais text[] NOT NULL DEFAULT '{codex}';

@@ -4,6 +4,7 @@ essays (essay) and answers (question)."""
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
+from .ai import Ai
 from .grouping import CURRENT_VERSIONS
 
 TEXT_KINDS = ("combine", "match", "chart", "essay", "question")
@@ -18,16 +19,16 @@ def summary_of(draft) -> dict:
     }
 
 
-def queue_job(conn, kind: str, payload: dict, target_id) -> dict:
+def queue_job(conn, kind: str, payload: dict, target_id, ai: Ai) -> dict:
     row = conn.execute(
-        """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,kind,status,payload,target_id)
-           VALUES ('', %s, 0, 0, 'transcript-only', %s, 'waiting', %s, %s) RETURNING id""",
-        (kind, kind, Jsonb(payload), target_id),
+        """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,kind,status,payload,target_id,ai)
+           VALUES ('', %s, 0, 0, 'transcript-only', %s, 'waiting', %s, %s, %s) RETURNING id""",
+        (kind, kind, Jsonb(payload), target_id, ai),
     ).fetchone()
     return {"jobId": row["id"]}
 
 
-def queue_match(conn, suggestion) -> dict:
+def queue_match(conn, suggestion, ai: Ai) -> dict:
     a = conn.execute(
         CURRENT_VERSIONS + " AND t.id=%s", (suggestion["technique_a"],)
     ).fetchone()
@@ -47,7 +48,7 @@ def queue_match(conn, suggestion) -> dict:
         "b": summary_of(b["draft"]),
         "ids": [str(a["id"]), str(b["id"])],
     }
-    return queue_job(conn, "match", payload, suggestion["id"])
+    return queue_job(conn, "match", payload, suggestion["id"], ai)
 
 
 class MatchAnswer(BaseModel, extra="forbid"):

@@ -5,9 +5,10 @@ from pathlib import Path
 
 import httpx
 import pytest
-from matbook_runner.cli import run
+from matbook_runner.cli import AIs, run
 
 FAKE = Path(__file__).with_name("fake_codex.py")
+FAKE_CLAUDE = Path(__file__).with_name("fake_claude.py")
 SEGMENTS = [
     {"startMs": 0, "endMs": 4000, "text": "Grab the underhook."},
     {"startMs": 4000, "endMs": 9000, "text": "Slide your knee across."},
@@ -96,7 +97,7 @@ def go(
         "secret",
         watch=False,
         transcriber=transcriber,
-        codex_bin=codex_bin,
+        ais=AIs(codex_bin, str(FAKE_CLAUDE), "sonnet"),
         transport=httpx.MockTransport(server.handler),
         heartbeat_every=heartbeat_every,
     )
@@ -437,3 +438,92 @@ def test_instructional_jobs(codex, kind):
     else:
         assert "250 to 500 words" in call["stdin"]
         assert len(server.posted["result"]["paragraphs"]) == 2
+
+
+@pytest.fixture
+def claude(tmp_path, monkeypatch):
+    log = tmp_path / "claude.log"
+    FAKE_CLAUDE.chmod(FAKE_CLAUDE.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+    monkeypatch.delenv("FAKE_CLAUDE_MODE", raising=False)
+    return lambda: (
+        [json.loads(line) for line in log.read_text().splitlines()]
+        if log.exists()
+        else []
+    )
+
+
+def test_claude_gets_text_and_stills_but_no_tools(codex, claude):
+    server = FakeServer(transcript=SEGMENTS)
+    server.job["ai"] = "claude"
+    assert go(server) == 1
+    assert codex() == []
+    (call,) = claude()
+    argv = call["argv"]
+    assert argv[argv.index("--tools") + 1] == ""
+    assert argv[argv.index("--setting-sources") + 1] == ""
+    for flag in ("--strict-mcp-config", "--safe-mode", "--no-session-persistence"):
+        assert flag in argv
+    assert argv[argv.index("--model") + 1] == "sonnet"
+    # The material travels on stdin only; arguments are visible to other processes.
+    assert "underhook" not in " ".join(argv)
+    content = json.loads(call["stdin"])["message"]["content"]
+    assert "Grab the underhook." in content[0]["text"]
+    assert [c["text"] for c in content[1:] if c["type"] == "text"] == [
+        "Image 1:",
+        "Image 2:",
+    ]
+    images = [c["source"] for c in content if c["type"] == "image"]
+    assert [i["media_type"] for i in images] == ["image/jpeg"] * 2
+    assert Path(call["cwd"]).name == "work"
+    assert server.posted["result"]["techniques"][0]["name"] == "Knee Cut Pass"
+
+
+def test_claude_text_job(codex, claude):
+    server = FakeServer(mode="transcript-only")
+    server.job.update(kind="combine", ai="claude", payload=PAYLOAD, stills=[])
+    assert go(server) == 1
+    (call,) = claude()
+    assert len(json.loads(call["stdin"])["message"]["content"]) == 1
+    assert server.posted["result"]["steps"]
+
+
+@pytest.mark.parametrize(
+    "mode, reason",
+    [
+        ("limit", "Claude usage limit reached — retry later"),
+        ("login", "Claude not found or not signed in"),
+        ("broken", "Claude failed (exit 1)"),
+        ("invalid", "AI output rejected: not JSON"),
+    ],
+)
+def test_claude_failures(codex, claude, monkeypatch, mode, reason):
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
+    server = FakeServer(transcript=SEGMENTS)
+    server.job["ai"] = "claude"
+    go(server)
+    assert server.posted["failure"] == {"reason": reason}
+
+
+def test_reports_which_ais_are_signed_in(codex, claude, monkeypatch):
+    ais = AIs(str(FAKE), str(FAKE_CLAUDE))
+    assert ais.ready() == ["codex", "claude"]
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "login")
+    assert ais.ready() == ["codex", "claude"]  # not asked on every poll
+    assert ais.ready(every=0) == ["codex"]
+    monkeypatch.setenv("FAKE_CODEX_MODE", "login")
+    assert ais.ready(every=0) == []
+    assert AIs("/nonexistent", "/nonexistent").ready() == []
+    server = FakeServer()
+    claims = []
+    original = server.handler
+
+    def handler(request):
+        if request.url.path == "/api/runner/claim":
+            claims.append(json.loads(request.content))
+        return original(request)
+
+    server.handler = handler
+    monkeypatch.delenv("FAKE_CODEX_MODE")
+    go(server)
+    assert claims[0]["ais"] == ["codex"]

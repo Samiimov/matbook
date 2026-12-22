@@ -7,7 +7,7 @@
 3. rechecks the privacy setting, then asks the Codex CLI, signed in with your ChatGPT account, for structured drafts;
 4. sends the result back to Matbook, which checks it before publishing anything.
 
-Codex runs in a read-only sandbox in an empty temporary directory, without web search. Temporary files are deleted after each job.
+Codex runs in a read-only sandbox in an empty temporary directory, without web search. Claude runs without any tools, settings, plugins or saved sessions, so it can only return data. Temporary files are deleted after each job.
 
 ## Setup
 
@@ -39,6 +39,8 @@ Settings (environment variables):
 | `MATBOOK_SERVER` / `--server` | `http://127.0.0.1:8080` | Matbook address |
 | `MATBOOK_WHISPER_MODEL` | `small` | faster-whisper model; `medium` is more accurate and slower |
 | `MATBOOK_CODEX_BIN` | `codex` | Codex executable |
+| `MATBOOK_CLAUDE_BIN` | `claude` | Claude executable |
+| `MATBOOK_CLAUDE_MODEL` | `sonnet` | Model for Claude jobs |
 | `MATBOOK_TRANSCRIBER` | `whisper` | `stub` returns fixed text; for tests and demos only |
 
 Analyses count against your ChatGPT plan's Codex usage limit, the same limit as your coding sessions. When it is reached the analysis fails with "Codex usage limit reached — retry later"; retrying later reuses the stored transcript.

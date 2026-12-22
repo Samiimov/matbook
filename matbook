@@ -7,6 +7,7 @@
 #   ./matbook logs [-f]     show logs; ps; config (password hidden)
 #   ./matbook backup        database dump + stills/loops archive into backups/
 #   ./matbook codex-login   sign the runner in to Codex (device code; once)
+#   ./matbook claude-login  sign the runner in to Claude (browser link and code; once)
 #   ./matbook codex-status  is the runner signed in to Codex?
 #   ./matbook compose ...   any other docker compose command
 set -euo pipefail
@@ -95,6 +96,10 @@ codex_signed_in() {
   compose run --rm --no-deps -T runner codex login status 2>/dev/null | grep -q '^Logged in'
 }
 
+claude_signed_in() {
+  compose run --rm --no-deps -T runner claude auth status >/dev/null 2>&1
+}
+
 command=${1:-up}
 shift || true
 case "$command" in
@@ -104,7 +109,8 @@ case "$command" in
     port=$(setting MATBOOK_PORT)
     echo "Matbook is running at http://127.0.0.1:${MATBOOK_PORT:-${port:-8080}}"
     [ -z "$public" ] || echo "On your tailnet: $public"
-    codex_signed_in || echo "Note: the runner is not signed in to Codex yet, so analyses will wait. Run ./matbook codex-login once."
+    codex_signed_in || claude_signed_in \
+      || echo "Note: the runner is not signed in to Codex or Claude yet, so analyses will wait. Run ./matbook codex-login or ./matbook claude-login once."
     ;;
   stop) compose stop "$@" ;;
   down)
@@ -139,6 +145,14 @@ case "$command" in
     if codex_signed_in; then echo "The runner is signed in to Codex."
     else echo "The runner is not signed in to Codex. Run ./matbook codex-login."; exit 1; fi
     ;;
+  claude-login)
+    echo "Matbook will send what you confirm to Anthropic under this account, within your plan's limits and terms."
+    compose run --rm --no-deps runner claude auth login --claudeai
+    ;;
+  claude-status)
+    if claude_signed_in; then echo "The runner is signed in to Claude."
+    else echo "The runner is not signed in to Claude. Run ./matbook claude-login."; exit 1; fi
+    ;;
   compose) compose "$@" ;;
-  *) die "unknown command $command (up, stop, down, logs, ps, config, backup, codex-login, codex-status, compose)" ;;
+  *) die "unknown command $command (up, stop, down, logs, ps, config, backup, codex-login, codex-status, claude-login, claude-status, compose)" ;;
 esac

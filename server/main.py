@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 
 from . import (
+    ai,
     analysis,
     build,
     chapter_analysis,
@@ -111,6 +112,7 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     app.include_router(essay.router)
     app.include_router(question.router)
     app.include_router(build.router)
+    app.include_router(ai.router)
     app.include_router(privacy.router)
     app.include_router(analysis.router)
     app.include_router(chapter_analysis.router)

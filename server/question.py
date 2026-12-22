@@ -48,7 +48,7 @@ def ask(key: UUID, data: Asked, request: Request, conn: Database):
     )
     payload |= {"question": data.question, "questionId": str(question)}
     short = data.question if len(data.question) <= 80 else data.question[:79] + "…"
-    job = essay.queue(conn, "question", key, f"Question: {short}", payload)
+    job = essay.queue(conn, "question", key, f"Question: {short}", payload, data.ai)
     conn.execute(
         "UPDATE instructional_questions SET job_id=%s WHERE id=%s", (job, question)
     )
@@ -61,7 +61,7 @@ def listing(key: UUID, conn: Database):
         raise HTTPException(404, "Unknown instructional")
     found = []
     for row in conn.execute(
-        """SELECT q.*, a.status, a.error FROM instructional_questions q
+        """SELECT q.*, a.status, a.error, a.ai FROM instructional_questions q
         LEFT JOIN analyses a ON a.id=q.job_id
         WHERE q.instructional_id=%s ORDER BY q.created_at DESC""",
         (key,),
@@ -80,6 +80,7 @@ def listing(key: UUID, conn: Database):
                 "askedAt": row["created_at"],
                 "status": status,
                 "error": row["error"],
+                "ai": row["ai"],
                 **answer,
             }
         )

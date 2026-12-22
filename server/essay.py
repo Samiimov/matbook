@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
+from .ai import Ai
 from .chart_suggest import (
     cancel_jobs,
     digest,
@@ -46,6 +47,7 @@ def preview(key: UUID, request: Request, conn: Database):
 
 class Confirmed(BaseModel, extra="forbid"):
     digest: str
+    ai: Ai = "codex"
 
 
 @router.post("/{key}/essay", status_code=202, dependencies=write)
@@ -54,7 +56,7 @@ def start(key: UUID, options: Confirmed, request: Request, conn: Database):
     if job_state(latest_run(conn, "essay", key))["active"]:
         raise HTTPException(409, "The essay is already being written.")
     payload = confirmed_payload(conn, request.app.state.media_root, key, options.digest)
-    queue(conn, "essay", key, f"Essay: {payload['name']}", payload)
+    queue(conn, "essay", key, f"Essay: {payload['name']}", payload, options.ai)
     return {"calls": 1}
 
 
@@ -79,11 +81,11 @@ def confirmed_payload(conn, root, key: UUID, seen: str) -> dict:
     }
 
 
-def queue(conn, kind: str, key: UUID, name: str, payload: dict) -> UUID:
+def queue(conn, kind: str, key: UUID, name: str, payload: dict, ai: Ai) -> UUID:
     return conn.execute(
-        """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,kind,status,payload,target_id)
-        VALUES ('',%s,0,0,'transcript-only',%s,'waiting',%s,%s) RETURNING id""",
-        (name, kind, Jsonb(payload), key),
+        """INSERT INTO analyses(video_id,name,start_ms,end_ms,mode,kind,status,payload,target_id,ai)
+        VALUES ('',%s,0,0,'transcript-only',%s,'waiting',%s,%s,%s) RETURNING id""",
+        (name, kind, Jsonb(payload), key, ai),
     ).fetchone()["id"]
 
 
@@ -219,6 +221,7 @@ def accept_essay(conn, row, data):
     essay = {
         "paragraphs": kept,
         "edited": False,
+        "ai": row["ai"],
         "parts": len({p["partId"] for p in row["payload"]["parts"]}),
         "writtenAt": datetime.now(UTC).isoformat(),
     }

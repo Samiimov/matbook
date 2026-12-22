@@ -95,7 +95,7 @@ test('confirms the first question only, and again after a change', async ({
   await dialog.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByText('Codex is looking for the answer')).toBeVisible()
   expect(calls.at(-1)).toBe(
-    'POST  {"question":"What about a high shield?","digest":"one"}',
+    'POST  {"question":"What about a high shield?","digest":"one","ai":"codex"}',
   )
   await expect(field(page)).toHaveValue('')
   live.items = [answered('q2', 'What about a high shield?')]

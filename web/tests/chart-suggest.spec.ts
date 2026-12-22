@@ -157,7 +157,7 @@ test('shows what is sent and sends nothing until confirmed', async ({
   await dialog.getByRole('button', { name: 'Confirm' }).click()
   await expect
     .poll(() => calls.at(-1))
-    .toBe('POST /suggest {"includeOwn":true,"digest":"abc"}')
+    .toBe('POST /suggest {"includeOwn":true,"digest":"abc","ai":"codex"}')
   await expect(page.getByText('Codex is reading the text')).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Suggest links' }),

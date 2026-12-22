@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { aiNames, type Ai } from './AiChoice'
 import { request } from './api'
 import type { Evidence } from './chart'
 import { post, SendReview } from './SendReview'
@@ -10,6 +11,7 @@ type Question = {
   status: 'active' | 'done' | 'failed' | 'canceled'
   error: string | null
   answered: boolean | null
+  ai?: Ai | null
   paragraphs: { text: string; evidence: Evidence[] }[]
 }
 
@@ -20,7 +22,7 @@ function Answer({ item, remove }: { item: Question; remove: () => void }) {
       <h3>{item.question}</h3>
       {item.status === 'active' && (
         <p className="live" role="status">
-          Codex is looking for the answer…
+          {aiNames[item.ai ?? 'codex']} is looking for the answer…
         </p>
       )}
       {item.status === 'failed' && (
@@ -42,6 +44,9 @@ function Answer({ item, remove }: { item: Question; remove: () => void }) {
         </div>
       ))}
       <div className="row">
+        {item.status === 'done' && (
+          <small>Answered by {aiNames[item.ai ?? 'codex']}</small>
+        )}
         {confirming ? (
           <>
             <button className="dark" onClick={remove}>
@@ -59,7 +64,7 @@ function Answer({ item, remove }: { item: Question; remove: () => void }) {
   )
 }
 
-/** Ask Codex about the instructional; every answer links to the moments it comes from. */
+/** Ask the chosen AI about the instructional; every answer links to the moments it comes from. */
 export function Questions({ id }: { id: string }) {
   const endpoint = `/api/instructionals/${id}/questions`
   const [items, setItems] = useState<Question[]>()
@@ -68,8 +73,8 @@ export function Questions({ id }: { id: string }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // What the owner agreed to send. The server refuses it once that content changes.
-  const agreed = useRef('')
+  // What the owner agreed to send, and to whom. The server refuses it once it changes.
+  const [agreed, setAgreed] = useState<{ digest: string; ai: Ai }>()
   const refresh = () => setTick((t) => t + 1)
   useEffect(() => {
     let live = true
@@ -93,15 +98,15 @@ export function Questions({ id }: { id: string }) {
   }
   async function ask() {
     if (!text.trim() || busy) return
-    if (!agreed.current) return setAsking(true)
+    if (!agreed) return setAsking(true)
     setBusy(true)
     try {
-      await post(endpoint, { question: text.trim(), digest: agreed.current })
+      await post(endpoint, { question: text.trim(), ...agreed })
       sent()
     } catch (e) {
       const reason = (e as Error).message
       if (reason.includes('has changed')) {
-        agreed.current = ''
+        setAgreed(undefined)
         setAsking(true)
       } else setError(reason)
     } finally {
@@ -153,7 +158,22 @@ export function Questions({ id }: { id: string }) {
           <button className="dark" disabled={busy || !text.trim()}>
             Ask
           </button>
-          <small>One Codex call per question.</small>
+          {agreed ? (
+            <>
+              <small>
+                {aiNames[agreed.ai]} answers, one call per question.
+              </small>
+              <button
+                type="button"
+                className="chip"
+                onClick={() => setAgreed(undefined)}
+              >
+                Choose again
+              </button>
+            </>
+          ) : (
+            <small>One AI call per question.</small>
+          )}
         </div>
       </form>
       {error && <p role="alert">{error}</p>}
@@ -163,13 +183,13 @@ export function Questions({ id }: { id: string }) {
       {asking && (
         <SendReview
           title="Ask a question"
-          intro="Codex answers from this instructional only. Your next questions go straight through while this text stays the same."
+          intro="The AI answers from this instructional only. Your next questions go straight through while this text stays the same."
           sends="the names, positions and cues of its techniques, and your question"
           extra={{ question: text.trim() }}
           endpoint={endpoint}
           close={() => setAsking(false)}
-          queued={(digest) => {
-            agreed.current = digest
+          queued={(digest, ai) => {
+            setAgreed({ digest, ai })
             setAsking(false)
             sent()
           }}

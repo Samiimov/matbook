@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AiChoice, aiNames, recipient, useAi } from './AiChoice'
 import {
   activeAnalysis,
   clock,
@@ -103,6 +104,7 @@ export function ChapterAnalysis({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [plan, setPlan] = useState<Plan>()
+  const choice = useAi()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [runner, setRunner] = useState<boolean>()
@@ -138,6 +140,7 @@ export function ChapterAnalysis({
       instructor,
       focus,
       approved: plan.ranges.map((r) => [r.startMs, r.endMs]),
+      ai: choice.ai,
     }
     try {
       await submit('', body)
@@ -172,8 +175,8 @@ export function ChapterAnalysis({
             ))}
             <p>
               <strong>
-                {stamp(plan.durationMs)} selected · Estimated {plan.calls} Codex{' '}
-                {plan.calls === 1 ? 'call' : 'calls'}
+                {stamp(plan.durationMs)} selected · Estimated {plan.calls}{' '}
+                {aiNames[choice.ai]} {plan.calls === 1 ? 'call' : 'calls'}
               </strong>
             </p>
             <p>
@@ -199,12 +202,13 @@ export function ChapterAnalysis({
                 onChange={(e) => setFocus(e.target.value)}
               />
             </label>
+            <AiChoice state={choice} />
             <p className="disclosure">
               {modeLabels[plan.mode]}
               {plan.stills > 0 && ` (up to ${plan.stills} stills)`}. The runner
               sends the transcript{plan.stills > 0 ? ' and stills' : ''}, any
-              instructor and focus notes, and library tags to OpenAI through
-              Codex. Audio stays local.
+              instructor and focus notes, and library tags to{' '}
+              {recipient(choice.ai)}. Audio stays local.
             </p>
             {runner === false && (
               <p className="notice">

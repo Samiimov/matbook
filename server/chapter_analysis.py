@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import analysis, media
+from .ai import Ai
 from .db import Database
 from .editing import same_origin
 from .indexing import VideoId
@@ -23,6 +24,7 @@ class Selection(BaseModel, extra="forbid"):
     again: bool = False
     instructor: str = Field(default="", max_length=200)
     focus: str = Field(default="", max_length=1000)
+    ai: Ai = "codex"
 
 
 class Confirmation(Selection):
@@ -125,8 +127,8 @@ def preview(data: Selection, request: Request, conn: Database):
 def queue_sections(conn, data: Selection, name: str, mode: Mode, parts):
     with conn.cursor() as cursor:
         cursor.executemany(
-            """INSERT INTO analyses(video_id,name,instructor,focus,mode,
-            chapter_start_ms,chapter_end_ms,start_ms,end_ms) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            """INSERT INTO analyses(video_id,name,instructor,focus,mode,ai,
+            chapter_start_ms,chapter_end_ms,start_ms,end_ms) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             [
                 (
                     data.videoId,
@@ -134,6 +136,7 @@ def queue_sections(conn, data: Selection, name: str, mode: Mode, parts):
                     data.instructor.strip(),
                     data.focus.strip(),
                     mode,
+                    data.ai,
                     *part,
                 )
                 for part in parts

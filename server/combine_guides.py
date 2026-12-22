@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
+from .ai import Ai
 from .db import Database, append_revision
 from .editing import same_origin
 from .grouping import CURRENT_VERSIONS, group_view
@@ -118,8 +119,12 @@ def label(versions):
     return [{**v, "label": f"V{i}"} for i, v in enumerate(versions, 1)]
 
 
+class Confirmed(Options):
+    ai: Ai = "codex"
+
+
 @router.post("/{gid}/combine", status_code=202, dependencies=[Depends(same_origin)])
-def combine(gid: UUID, options: Options, conn: Database):
+def combine(gid: UUID, options: Confirmed, conn: Database):
     # Lock the group so a double submit cannot queue two guides.
     conn.execute("SELECT 1 FROM groups WHERE id=%s FOR UPDATE", (gid,))
     group = group_view(conn, gid)
@@ -139,7 +144,7 @@ def combine(gid: UUID, options: Options, conn: Database):
         # Every version in the group now, sent or not: later additions make it stale.
         "seen": {str(c["row"]["id"]): c["row"]["revision"] for c in found},
     }
-    return queue_job(conn, "combine", payload, gid)
+    return queue_job(conn, "combine", payload, gid, options.ai)
 
 
 def claim_payload(conn, row):
