@@ -11,6 +11,7 @@ import {
 } from './api'
 import { VideoPreview } from './VideoPreview'
 import { ChartEditor } from './ChartEditor'
+import { Section } from './Section'
 
 const endpoint = '/api/instructionals'
 type Summary = {
@@ -262,120 +263,126 @@ function Page({ id }: { id: string }) {
           Save details
         </button>
       </form>
-      <h2>Parts</h2>
-      {data.parts.map((part) => (
-        <article className="setting" data-testid="part" key={part.id}>
-          <div className="chapter-link">
-            {part.available && <Thumbnail part={part} />}
-            <span>
-              {renaming?.id === part.id ? (
-                <span className="row">
-                  <label>
-                    Part title
-                    <input
-                      maxLength={500}
-                      value={renaming.title}
-                      onChange={(e) =>
-                        setRenaming({ id: part.id, title: e.target.value })
-                      }
-                    />
-                  </label>
-                  <button
-                    className="dark"
-                    disabled={!renaming.title.trim()}
-                    onClick={async () => {
-                      await change('PATCH', `/parts/${part.id}`, {
-                        title: renaming.title.trim(),
-                      })
-                      setRenaming(undefined)
-                    }}
-                  >
-                    Save title
-                  </button>
-                  <button onClick={() => setRenaming(undefined)}>Cancel</button>
-                </span>
-              ) : (
-                <strong>{part.title}</strong>
+      <Section id="parts" title={`Parts (${data.parts.length})`}>
+        {data.parts.map((part) => (
+          <article className="setting" data-testid="part" key={part.id}>
+            <div className="chapter-link">
+              {part.available && <Thumbnail part={part} />}
+              <span>
+                {renaming?.id === part.id ? (
+                  <span className="row">
+                    <label>
+                      Part title
+                      <input
+                        maxLength={500}
+                        value={renaming.title}
+                        onChange={(e) =>
+                          setRenaming({ id: part.id, title: e.target.value })
+                        }
+                      />
+                    </label>
+                    <button
+                      className="dark"
+                      disabled={!renaming.title.trim()}
+                      onClick={async () => {
+                        await change('PATCH', `/parts/${part.id}`, {
+                          title: renaming.title.trim(),
+                        })
+                        setRenaming(undefined)
+                      }}
+                    >
+                      Save title
+                    </button>
+                    <button onClick={() => setRenaming(undefined)}>
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
+                  <strong>{part.title}</strong>
+                )}
+                <br />
+                <small>
+                  {part.name} · {clock(part.startMs)} – {clock(part.endMs)}
+                </small>
+              </span>
+            </div>
+            <div className="row">
+              <small>{analysisLabels[part.analysis]}</small>
+              {part.analysis === 'none' && part.available && (
+                <a
+                  href={url({
+                    view: 'chapters',
+                    folder: part.name.split('/').slice(0, -1).join('/'),
+                  })}
+                >
+                  Analyze in Chapters
+                </a>
               )}
-              <br />
-              <small>
-                {part.name} · {clock(part.startMs)} – {clock(part.endMs)}
-              </small>
-            </span>
-          </div>
-          <div className="row">
-            <small>{analysisLabels[part.analysis]}</small>
-            {part.analysis === 'none' && part.available && (
-              <a
-                href={url({
-                  view: 'chapters',
-                  folder: part.name.split('/').slice(0, -1).join('/'),
-                })}
-              >
-                Analyze in Chapters
-              </a>
-            )}
-            {part.available ? (
+              {part.available ? (
+                <button
+                  className="chip"
+                  onClick={() => setPlaying(playing === part.id ? '' : part.id)}
+                >
+                  {playing === part.id ? 'Close' : 'Play'}
+                </button>
+              ) : (
+                <small className="notice">
+                  Unavailable: the video was moved or changed.
+                </small>
+              )}
               <button
                 className="chip"
-                onClick={() => setPlaying(playing === part.id ? '' : part.id)}
+                onClick={() => setRenaming({ id: part.id, title: part.title })}
               >
-                {playing === part.id ? 'Close' : 'Play'}
+                Rename
               </button>
-            ) : (
-              <small className="notice">
-                Unavailable: the video was moved or changed.
-              </small>
+              <button
+                className="chip"
+                onClick={() => change('DELETE', `/parts/${part.id}`)}
+              >
+                Remove part
+              </button>
+            </div>
+            {playing === part.id && (
+              <VideoPreview
+                videoId={part.videoId}
+                startMs={part.startMs}
+                controls
+                playsInline
+                autoPlay
+              />
             )}
-            <button
-              className="chip"
-              onClick={() => setRenaming({ id: part.id, title: part.title })}
-            >
-              Rename
-            </button>
-            <button
-              className="chip"
-              onClick={() => change('DELETE', `/parts/${part.id}`)}
-            >
-              Remove part
-            </button>
-          </div>
-          {playing === part.id && (
-            <VideoPreview
-              videoId={part.videoId}
-              startMs={part.startMs}
-              controls
-              playsInline
-              autoPlay
-            />
-          )}
-        </article>
-      ))}
-      <h2>Guides</h2>
-      {!data.guides.length && <p>No guides attached yet.</p>}
-      {data.guides.map((g) => (
-        <article className="setting" data-testid="guide" key={g.id}>
-          <a href={url({ view: '', guide: g.id, instructional: '' })}>
-            {g.name}
-          </a>
-          <br />
-          <small>
-            {g.position} · {g.role} · {labels[g.status]}
-            {g.partTitle && ` · ${g.partTitle}`}
-            {g.origin === 'manual' && ' · attached by you'}
-          </small>
-          <div className="row">
-            <button
-              className="chip"
-              onClick={() => change('DELETE', `/guides/${g.id}`)}
-            >
-              Detach
-            </button>
-          </div>
-        </article>
-      ))}
-      <Attach id={id} saved={show} />
-      <ChartEditor id={id} guides={data.guides} />
+          </article>
+        ))}
+      </Section>
+      <Section id="guides" title={`Guides (${data.guides.length})`}>
+        {!data.guides.length && <p>No guides attached yet.</p>}
+        {data.guides.map((g) => (
+          <article className="setting" data-testid="guide" key={g.id}>
+            <a href={url({ view: '', guide: g.id, instructional: '' })}>
+              {g.name}
+            </a>
+            <br />
+            <small>
+              {g.position} · {g.role} · {labels[g.status]}
+              {g.partTitle && ` · ${g.partTitle}`}
+              {g.origin === 'manual' && ' · attached by you'}
+            </small>
+            <div className="row">
+              <button
+                className="chip"
+                onClick={() => change('DELETE', `/guides/${g.id}`)}
+              >
+                Detach
+              </button>
+            </div>
+          </article>
+        ))}
+        <Attach id={id} saved={show} />
+      </Section>
+      <Section id="chart" title="Flow chart">
+        <ChartEditor id={id} guides={data.guides} />
+      </Section>
       <h2>Delete</h2>
       {confirming ? (
         <div className="row">

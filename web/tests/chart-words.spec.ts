@@ -82,7 +82,7 @@ async function open(page: Page, chart: ReturnType<typeof real>) {
       )
     return r.fulfill({ status: 204 })
   })
-  await page.goto('/?view=instructionals&instructional=ins-1')
+  await page.goto('/?view=instructionals&instructional=ins-1#chart')
   await page.locator('.react-flow__node').first().waitFor()
   return saved
 }

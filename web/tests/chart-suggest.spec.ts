@@ -122,7 +122,7 @@ async function open(page: Page, chart: object, state: object = idle) {
     live.state = { ...idle, active: true, total: 2 }
     return r.fulfill({ status: 202, json: { calls: 2 } })
   })
-  await page.goto('/?view=instructionals&instructional=ins-1')
+  await page.goto('/?view=instructionals&instructional=ins-1#chart')
   await expect(
     page.getByRole('button', { name: 'Suggest links' }),
   ).toBeVisible()
@@ -316,7 +316,7 @@ test('end to end: from an analyzed part to reviewed suggestions', async ({
       data: { name: 'End to end', parts: [{ ...range, title: 'All of it' }] },
     })
   ).json()
-  await page.goto('/?view=instructionals&instructional=' + made.id)
+  await page.goto('/?view=instructionals&instructional=' + made.id + '#chart')
   await page.getByRole('button', { name: 'Suggest links' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('1 Codex call')

@@ -778,6 +778,10 @@ nav .links .count {
 .chart-fold > summary {
   font-size: 18px;
 }
+.chart-fold > form {
+  margin: 0;
+  padding-bottom: 14px;
+}
 .chart-item {
   display: flex;
   flex-wrap: wrap;
@@ -859,4 +863,11 @@ dialog li a {
   line-height: 1.25;
   text-align: center;
   overflow-wrap: anywhere;
+}
+.page-section {
+  border-top: 1px solid #cdd8cf;
+}
+.page-section > summary h2 {
+  display: inline;
+  margin: 0;
 }
