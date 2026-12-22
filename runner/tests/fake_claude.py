@@ -11,7 +11,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fake_codex import CHART, COMBINED, ESSAY, MATCH, RESULT
+from fake_codex import CHART, COMBINED, ESSAY, MATCH, RESULT, TITLES
 
 
 def answer(schema):
@@ -20,6 +20,8 @@ def answer(schema):
         return RESULT
     if "boxes" in properties:
         return CHART
+    if "titles" in properties:
+        return TITLES
     if "same" in properties:
         return MATCH
     if "steps" in properties:

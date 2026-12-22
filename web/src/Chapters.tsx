@@ -14,6 +14,8 @@ import {
   type Selection,
 } from './ChapterAnalysis'
 
+import { CleanTitles, TitleReview, useTitles } from './CleanTitles'
+import { aiNames } from './AiChoice'
 import { VideoPreview } from './VideoPreview'
 import { InstructionalDialog, type NewPart } from './InstructionalDialog'
 
@@ -490,6 +492,8 @@ export function Chapters() {
       setError('Could not refresh the chapter catalog.')
     }
   }
+  const titles = useTitles(load)
+  const [cleaning, setCleaning] = useState<string[]>()
   useEffect(() => {
     load()
     request<Video[]>('/api/videos')
@@ -656,6 +660,15 @@ export function Chapters() {
         >
           Collapse all
         </button>
+        <button
+          className="chip"
+          disabled={!filtered.some((i) => i.revision)}
+          onClick={() =>
+            setCleaning(filtered.filter((i) => i.revision).map((i) => i.id))
+          }
+        >
+          Clean titles
+        </button>
         <small>
           Showing {filtered.length} of {list.length} videos
         </small>
@@ -753,6 +766,26 @@ export function Chapters() {
               {item.status} · {item.stage || `${item.chapters.length} chapters`}
               {item.profile && ` · ${item.profile}`}
             </small>
+            {titles.jobs
+              .filter((j) => j.videoId === item.id)
+              .map((job) =>
+                job.active ? (
+                  <p className="live" role="status" key="titles">
+                    {aiNames[job.ai]} is cleaning the titles…
+                  </p>
+                ) : (
+                  job.error && <p key="titles">Titles: {job.error}</p>
+                ),
+              )}
+            {titles.proposals
+              .filter((p) => p.videoId === item.id)
+              .map((proposal) => (
+                <TitleReview
+                  key="review"
+                  proposal={proposal}
+                  settled={titles.settled}
+                />
+              ))}
             {!!pickable(item).length && (
               <div className="row">
                 <PickAll
@@ -962,6 +995,16 @@ export function Chapters() {
           </article>
         )
       })}
+      {cleaning && (
+        <CleanTitles
+          ids={cleaning.slice(0, 50)}
+          close={() => setCleaning(undefined)}
+          queued={() => {
+            setCleaning(undefined)
+            titles.refresh()
+          }}
+        />
+      )}
       {building && (
         <InstructionalDialog
           parts={building}

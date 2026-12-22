@@ -5,6 +5,7 @@ so it does not show up in process listings).
 """
 
 import argparse
+import base64
 import os
 import socket
 import sys
@@ -24,6 +25,7 @@ from .prompt import (
     build_match_prompt,
     build_prompt,
     build_question_prompt,
+    build_titles_prompt,
 )
 
 # Text-only jobs: no audio and no stills. Each has a schema of the same name.
@@ -33,6 +35,7 @@ TEXT_PROMPTS = {
     "chart": build_chart_prompt,
     "essay": build_essay_prompt,
     "question": build_question_prompt,
+    "titles": build_titles_prompt,
 }
 
 SCHEMA = Path(
@@ -128,16 +131,21 @@ class Job:
 
 
 def process_text(job: Job, tmp: Path, ais: AIs):
-    """A text-only AI call, no audio and no stills."""
+    """An AI call without audio or video stills; chapter titles bring their small pictures."""
     data = job.data
     job.beat("analyzing")
     if job.stop.is_set():
         raise Cancelled()
     prompt = TEXT_PROMPTS[data["kind"]](data["payload"])
+    images = []
+    for chapter in data["payload"].get("chapters", []):
+        if chapter.get("picture"):  # numbered in the prompt in this same order
+            images.append(tmp / f"{chapter['label']}.jpg")
+            images[-1].write_bytes(base64.b64decode(chapter["picture"]))
     result = ais.run(
         data.get("ai", "codex"),
         prompt,
-        [],
+        images,
         SCHEMA.with_name(f"{data['kind']}_schema.json"),
         tmp,
         job.stop.is_set,

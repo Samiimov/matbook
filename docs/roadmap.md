@@ -13,6 +13,7 @@ What may come next, as of 2026-12-22. Being listed here is not approval to build
 | YouTube | Analyze public videos from their links (DEC-009). | Agreed; needs a Gemini key (Q-004) |
 | Smart extraction | Send less to the AI and pick better moments. | Designed in smart indexing (Phase 4) |
 | Visual timeline and custom ranges | Thumbnail scrubbing, and analyzing any time range. | Designed in smart indexing (Phase 2); set aside by the owner on 2026-12-20 |
+| Training plan | Three techniques per training day from what the owner is working on. What did not work comes back next time; what worked comes back after a week, two weeks, then a month. No AI. | Idea; set aside by the owner on 2026-12-22 |
 
 ## Small improvements
 
