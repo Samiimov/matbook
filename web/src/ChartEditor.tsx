@@ -1,5 +1,6 @@
 import { lazy, Suspense, useId, useState, type ReactNode } from 'react'
 import { clock, url } from './api'
+import { ChartWords } from './ChartWords'
 import { SuggestLinks } from './SuggestLinks'
 import { VideoPreview } from './VideoPreview'
 import {
@@ -421,6 +422,9 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
         <Suspense fallback={<p>Loading chart…</p>}>
           <FlowCanvas chart={chart} act={act} instructional={id} />
         </Suspense>
+      )}
+      {chart && !!boxes.length && (
+        <ChartWords chart={chart} instructional={id} />
       )}
       {chart && (
         <div data-testid="outline">

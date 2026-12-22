@@ -398,7 +398,7 @@ test('the canvas shows boxes and arrows', async ({ page }) => {
   ).toHaveAttribute('href', '/?guide=g-a&chart=ins-1')
   for (const kind of ['leads-to', 'alternative', 'counter'])
     await expect(page.locator(`.react-flow__edge.arrow-${kind}`)).toHaveCount(1)
-  const edgeText = page.locator('.react-flow__edge-text')
+  const edgeText = page.locator('.flow-edge-text')
   await expect(edgeText.filter({ hasText: /^if$/ })).toHaveCount(1)
   await expect(edgeText.filter({ hasText: /^Alternative$/ })).toHaveCount(1)
   await expect(edgeText.filter({ hasText: /^else$/ })).toHaveCount(1)
