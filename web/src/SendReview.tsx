@@ -40,6 +40,7 @@ export function SendReview({
   intro,
   sends,
   offerOwn = false,
+  extra,
   endpoint,
   close,
   queued,
@@ -48,9 +49,11 @@ export function SendReview({
   intro: ReactNode
   sends: string
   offerOwn?: boolean
+  /** Sent along when confirming. */
+  extra?: object
   endpoint: string
   close: () => void
-  queued: () => void
+  queued: (digest: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [includeOwn, setIncludeOwn] = useState(false)
@@ -85,10 +88,11 @@ export function SendReview({
     setError('')
     try {
       await post(endpoint, {
+        ...extra,
         ...(offerOwn && { includeOwn }),
         digest: preview.digest,
       })
-      queued()
+      queued(preview.digest)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -126,7 +130,7 @@ export function SendReview({
               checked={includeOwn}
               onChange={(e) => setIncludeOwn(e.target.checked)}
             />
-            Include my own guides
+            Include techniques I wrote myself
           </label>
         )}
         {!preview && !error && <p>Checking what can be sent…</p>}
@@ -135,7 +139,7 @@ export function SendReview({
             <p>
               <strong>{count(preview.calls, 'Codex call')}</strong> ·{' '}
               {count(sent.length, 'part')} · {count(preview.words, 'word')} of
-              transcript · {count(guides.length, 'guide')}
+              transcript · {count(guides.length, 'technique')}
             </p>
             {!!left.length && (
               <>

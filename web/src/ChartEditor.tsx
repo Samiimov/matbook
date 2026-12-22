@@ -206,7 +206,10 @@ function BoxRow({
       path={`/boxes/${box.id}`}
       testId="box"
       title={box.label}
-      facts={[boxLabels[box.kind], box.guide === 'removed' && 'Guide removed']}
+      facts={[
+        boxLabels[box.kind],
+        box.guide === 'removed' && 'Technique removed',
+      ]}
       act={act}
     >
       {draft ? (
@@ -237,11 +240,11 @@ function BoxRow({
           </label>
           {draft.kind === 'technique' && (
             <Choice
-              label="Guide"
+              label="Linked technique"
               value={draft.techniqueId}
               onChange={(v) => setDraft({ ...draft, techniqueId: v })}
             >
-              <option value="">No guide</option>
+              <option value="">No technique linked</option>
               {guides.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
@@ -270,7 +273,7 @@ function BoxRow({
                   chart: instructional,
                 })}
               >
-                Open guide
+                Open technique
               </a>
             )}
             {confirming ? (
@@ -547,11 +550,11 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
               </label>
               {kind === 'technique' && (
                 <Choice
-                  label="Link a guide"
+                  label="Link a technique"
                   value={guide}
                   onChange={(v) => setGuide(v)}
                 >
-                  <option value="">No guide yet</option>
+                  <option value="">No technique linked yet</option>
                   {guides.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.name}

@@ -199,7 +199,7 @@ export function Essay({ id }: { id: string }) {
               ? ' The current version is kept, so you can switch back.'
               : '')
           }
-          sends="and the names, positions and cues of its guides"
+          sends="and the names, positions and cues of its techniques"
           endpoint={endpoint}
           close={() => setAsking(false)}
           queued={() => {

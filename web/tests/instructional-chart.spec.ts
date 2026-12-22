@@ -157,7 +157,7 @@ test('build a chart by hand', async ({ page }) => {
     await page.getByLabel('Box kind').selectOption({ label: kind })
     await page.getByLabel('Box label').fill(label)
     if (guide)
-      await page.getByLabel('Link a guide').selectOption({ label: guide })
+      await page.getByLabel('Link a technique').selectOption({ label: guide })
     await page.getByRole('button', { name: 'Add box' }).click()
     await expect(outline(page)).toContainText(label)
   }
@@ -262,11 +262,13 @@ test('guide links and removed guides', async ({ page }) => {
   await unfold(page)
   const [linked, removed] = await page.getByTestId('box').all()
   await expect(
-    linked.getByRole('link', { name: 'Open guide' }),
+    linked.getByRole('link', { name: 'Open technique' }),
   ).toHaveAttribute('href', '/?guide=g-a&chart=ins-1')
-  await expect(removed).toContainText('Guide removed')
+  await expect(removed).toContainText('Technique removed')
   await expect(removed).toContainText('Old technique')
-  await expect(removed.getByRole('link', { name: 'Open guide' })).toHaveCount(0)
+  await expect(
+    removed.getByRole('link', { name: 'Open technique' }),
+  ).toHaveCount(0)
 })
 
 test('everything works from the keyboard', async ({ page }) => {
@@ -406,9 +408,9 @@ test('the canvas shows boxes and arrows', async ({ page }) => {
   await expect(node(page, 'b3').locator('.flow-box')).toHaveClass(
     /box-technique/,
   )
-  await expect(node(page, 'b4')).toContainText('Guide removed')
+  await expect(node(page, 'b4')).toContainText('Technique removed')
   await expect(
-    node(page, 'b3').getByRole('link', { name: 'Open guide' }),
+    node(page, 'b3').getByRole('link', { name: 'Open technique' }),
   ).toHaveAttribute('href', '/?guide=g-a&chart=ins-1')
   for (const kind of ['leads-to', 'alternative', 'counter'])
     await expect(page.locator(`.react-flow__edge.arrow-${kind}`)).toHaveCount(1)
@@ -422,6 +424,7 @@ test('dragging a box saves only its position', async ({ page }) => {
   const { boxes, arrows } = sample()
   const calls = await fakeChart(page, boxes, arrows)
   await reveal(page)
+  await page.getByRole('button', { name: 'Edit chart' }).click()
   const at = (await node(page, 'b1').boundingBox())!
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
   await page.mouse.down()
@@ -443,6 +446,7 @@ test('connect two boxes by dragging between their dots', async ({ page }) => {
   const { boxes, arrows } = sample()
   const calls = await fakeChart(page, boxes, arrows)
   await reveal(page)
+  await page.getByRole('button', { name: 'Edit chart' }).click()
   const from = (await node(page, 'b3').locator('.source').boundingBox())!
   const to = (await node(page, 'b1').locator('.target').boundingBox())!
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
@@ -468,6 +472,7 @@ test('tidy layout moves targets to the right of their sources', async ({
 }) => {
   const { boxes, arrows } = sample()
   const calls = await fakeChart(page, boxes, arrows)
+  await page.getByRole('button', { name: 'Edit chart' }).click()
   await page.getByRole('button', { name: 'Tidy layout' }).click()
   await expect.poll(() => calls.length).toBe(1)
   expect(calls[0]).toMatch(/^PUT \/layout /)
@@ -575,7 +580,7 @@ test('a guide opened from the chart offers a way back', async ({ page }) => {
   await page
     .getByTestId('box')
     .filter({ hasText: 'Knee shield pass' })
-    .getByRole('link', { name: 'Open guide' })
+    .getByRole('link', { name: 'Open technique' })
     .click()
   await expect(
     page.getByRole('heading', { name: 'Knee shield pass' }),
@@ -759,6 +764,7 @@ test('the chart opens on its own in another tab', async ({ page, context }) => {
       () => document.documentElement.scrollHeight <= window.innerHeight,
     ),
   ).toBe(true)
+  await tab.getByRole('button', { name: 'Edit chart' }).click()
   await tab.getByRole('button', { name: 'Tidy layout' }).click()
   await expect.poll(() => calls).toEqual(['PUT'])
   // A change made elsewhere shows up on returning to the tab.
@@ -789,4 +795,40 @@ test('the chart page works on a phone and explains problems', async ({
   )
   await page.goto('/?view=flowchart&instructional=gone')
   await expect(page.getByRole('alert')).toContainText('could not be loaded')
+})
+
+test('nothing moves until editing is turned on', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { boxes, arrows } = sample()
+  const calls = await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  await expect(page.getByRole('button', { name: 'Tidy layout' })).toHaveCount(0)
+  await expect(node(page, 'b1').locator('.source')).toBeHidden()
+  const gap = async () =>
+    (await node(page, 'b2').boundingBox())!.x -
+    (await node(page, 'b1').boundingBox())!.x
+  const apart = await gap()
+  const at = (await node(page, 'b1').boundingBox())!
+  const pull = async (x: number, y: number) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 80, y + 40, { steps: 6 })
+    await page.mouse.up()
+  }
+  // Dragging from a box, or from its edge, looks around instead.
+  await pull(at.x + at.width / 2, at.y + at.height / 2)
+  const moved = (await node(page, 'b1').boundingBox())!
+  expect(Math.abs(moved.x - at.x - 80)).toBeLessThan(8)
+  await pull(moved.x + moved.width - 1, moved.y + moved.height / 2)
+  expect(Math.abs((await gap()) - apart)).toBeLessThan(1)
+  expect(calls).toEqual([])
+  const edit = page.getByRole('button', { name: 'Edit chart' })
+  await edit.click()
+  await expect(node(page, 'b1').locator('.source')).toBeVisible()
+  const now = (await node(page, 'b1').boundingBox())!
+  await pull(now.x + now.width / 2, now.y + now.height / 2)
+  await expect.poll(() => calls.length).toBe(1)
+  await page.getByRole('button', { name: 'Done editing' }).click()
+  await expect(edit).toBeVisible()
+  await expect(node(page, 'b1').locator('.source')).toBeHidden()
 })

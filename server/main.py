@@ -29,6 +29,7 @@ from . import (
     media,
     previews,
     privacy,
+    question,
     requests,
     runner_api,
 )
@@ -107,6 +108,7 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
     app.include_router(instructionals.router)
     app.include_router(chart_suggest.router)
     app.include_router(essay.router)
+    app.include_router(question.router)
     app.include_router(privacy.router)
     app.include_router(analysis.router)
     app.include_router(chapter_analysis.router)

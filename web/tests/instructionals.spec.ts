@@ -182,7 +182,7 @@ test('instructionals list opens a detail', async ({ page }) => {
   const card = page.getByRole('article').filter({ hasText: 'Camping Origins' })
   await expect(card).toContainText('Roger')
   await expect(card).toContainText('3 parts')
-  await expect(card).toContainText('2 guides')
+  await expect(card).toContainText('2 techniques')
   await card.getByRole('link', { name: 'Camping Origins' }).click()
   await expect(
     page.getByRole('heading', { name: 'Camping Origins' }),
@@ -205,7 +205,7 @@ test('detail shows parts, plays at the start and lists guides in order', async (
   )
   await page.goto('/?view=instructionals&instructional=ins-1')
   await unfold(page, 'Parts (3)')
-  await unfold(page, 'Guides (2)')
+  await unfold(page, 'Techniques (2)')
   const parts = page.getByTestId('part')
   await expect(parts).toHaveCount(3)
   await expect(parts.nth(0)).toContainText('Part 1')
@@ -250,7 +250,7 @@ test('edit details, remove a part, detach a guide and delete', async ({
   await page.route('**/api/instructionals', (r) => r.fulfill({ json: [] }))
   await page.goto('/?view=instructionals&instructional=ins-1')
   await unfold(page, 'Parts (3)')
-  await unfold(page, 'Guides (2)')
+  await unfold(page, 'Techniques (2)')
   await page.getByLabel('Name').fill('New name')
   await page.getByLabel('Summary').fill('Short')
   await page.getByRole('button', { name: 'Save details' }).click()
@@ -272,7 +272,7 @@ test('edit details, remove a part, detach a guide and delete', async ({
   expect(calls[1]).toBe('DELETE /api/instructionals/ins-1/parts/part-1')
   expect(calls[2]).toBe('DELETE /api/instructionals/ins-1/guides/g-b')
   await page.getByRole('button', { name: 'Delete instructional' }).click()
-  await expect(page.getByText(/guides and videos are kept/i)).toBeVisible()
+  await expect(page.getByText(/techniques and videos are kept/i)).toBeVisible()
   await page.getByRole('button', { name: 'Keep' }).click()
   expect(calls).toHaveLength(3)
   await page.getByRole('button', { name: 'Delete instructional' }).click()
@@ -307,9 +307,9 @@ test('attach a guide by searching and show empty and error states', async ({
     }),
   )
   await page.goto('/?view=instructionals&instructional=ins-1')
-  await unfold(page, 'Guides (0)')
-  await expect(page.getByText('No guides attached yet')).toBeVisible()
-  await page.getByLabel('Find a guide to attach').fill('back')
+  await unfold(page, 'Techniques (0)')
+  await expect(page.getByText('No techniques attached yet')).toBeVisible()
+  await page.getByLabel('Find a technique to attach').fill('back')
   await page.getByRole('button', { name: 'Attach Backstep' }).click()
   await expect.poll(() => put).toEqual(['PUT'])
   await page.route('**/api/instructionals/missing', (r) =>
@@ -488,12 +488,12 @@ test('sections are folded and remember what was opened', async ({ page }) => {
   )
   const address = '/?view=instructionals&instructional=ins-1'
   await page.goto(address)
-  for (const name of ['Parts (3)', 'Guides (2)', 'Flow chart'])
+  for (const name of ['Parts (3)', 'Techniques (2)', 'Flow chart'])
     await expect(page.getByRole('heading', { name })).toBeVisible()
   await expect(page.getByTestId('part')).toHaveCount(0)
   await expect(page.getByTestId('guide')).toHaveCount(0)
   await expect(page.getByText('No boxes yet')).toHaveCount(0)
-  await page.locator('summary', { hasText: 'Guides (2)' }).press('Enter')
+  await page.locator('summary', { hasText: 'Techniques (2)' }).press('Enter')
   await expect(page.getByTestId('guide')).toHaveCount(2)
   // Lists inside a section fold without closing the section or being remembered as one.
   await unfold(page, 'Flow chart')
@@ -503,10 +503,12 @@ test('sections are folded and remember what was opened', async ({ page }) => {
   await expect(page.getByTestId('guide')).toHaveCount(2)
   await expect(page.getByText('No boxes yet')).toBeVisible()
   await expect(page.getByTestId('part')).toHaveCount(0)
-  await unfold(page, 'Guides (2)')
+  await unfold(page, 'Techniques (2)')
   await unfold(page, 'Flow chart')
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Guides (2)' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Techniques (2)' }),
+  ).toBeVisible()
   await expect(page.getByTestId('guide')).toHaveCount(0)
   // A link to the chart opens it.
   await page.goto(address + '#chart')

@@ -12,6 +12,7 @@ import {
 import { VideoPreview } from './VideoPreview'
 import { ChartEditor } from './ChartEditor'
 import { Essay } from './Essay'
+import { Questions } from './Questions'
 import { Section } from './Section'
 
 const endpoint = '/api/instructionals'
@@ -86,7 +87,7 @@ function List() {
           </h3>
           <small>
             {i.instructor && `${i.instructor} · `}
-            {plural(i.parts, 'part')} · {plural(i.guides, 'guide')}
+            {plural(i.parts, 'part')} · {plural(i.guides, 'technique')}
           </small>
         </article>
       ))}
@@ -132,13 +133,13 @@ function Attach({ id, saved }: { id: string; saved: (d: Detail) => void }) {
       setTerm('')
       setError('')
     } catch {
-      setError('Could not attach that guide. Try again.')
+      setError('Could not attach that technique. Try again.')
     }
   }
   return (
     <div>
       <label>
-        Find a guide to attach
+        Find a technique to attach
         <input
           type="search"
           value={term}
@@ -267,6 +268,9 @@ function Page({ id }: { id: string }) {
       <Section id="essay" title="Essay">
         <Essay id={id} />
       </Section>
+      <Section id="question" title="Questions">
+        <Questions id={id} />
+      </Section>
       <Section id="parts" title={`Parts (${data.parts.length})`}>
         {data.parts.map((part) => (
           <article className="setting" data-testid="part" key={part.id}>
@@ -359,8 +363,8 @@ function Page({ id }: { id: string }) {
           </article>
         ))}
       </Section>
-      <Section id="guides" title={`Guides (${data.guides.length})`}>
-        {!data.guides.length && <p>No guides attached yet.</p>}
+      <Section id="guides" title={`Techniques (${data.guides.length})`}>
+        {!data.guides.length && <p>No techniques attached yet.</p>}
         {data.guides.map((g) => (
           <article className="setting" data-testid="guide" key={g.id}>
             <a href={url({ view: '', guide: g.id, instructional: '' })}>
@@ -390,7 +394,7 @@ function Page({ id }: { id: string }) {
       <h2>Delete</h2>
       {confirming ? (
         <div className="row">
-          <p>Delete this instructional? Guides and videos are kept.</p>
+          <p>Delete this instructional? Techniques and videos are kept.</p>
           <button
             className="dark"
             onClick={async () => {

@@ -434,7 +434,7 @@ def create(data: Request_, request: Request, conn: Database):
 @router.get("")
 def listing(conn: Database):
     return conn.execute(
-        f"SELECT {FIELDS} FROM analyses WHERE run_id IS NULL AND kind IN ('section', 'chart', 'essay') ORDER BY created_at DESC LIMIT 200"
+        f"SELECT {FIELDS} FROM analyses WHERE run_id IS NULL AND kind IN ('section', 'chart', 'essay', 'question') ORDER BY created_at DESC LIMIT 200"
     ).fetchall()
 
 

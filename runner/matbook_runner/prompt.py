@@ -63,6 +63,7 @@ CHART = Path(__file__).with_name("chart.md").read_text()
 
 
 ESSAY = Path(__file__).with_name("essay.md").read_text()
+QUESTION = Path(__file__).with_name("question.md").read_text()
 
 
 def guide_lines(payload: dict) -> str:
@@ -88,6 +89,16 @@ def build_essay_prompt(payload: dict) -> str:
     return ESSAY.format(
         name=payload["name"],
         instructor=payload["instructor"].strip() or "(not given)",
+        guides=guide_lines(payload),
+        parts=part_lines(payload),
+    )
+
+
+def build_question_prompt(payload: dict) -> str:
+    return QUESTION.format(
+        name=payload["name"],
+        instructor=payload["instructor"].strip() or "(not given)",
+        question=" ".join(payload["question"].split()),
         guides=guide_lines(payload),
         parts=part_lines(payload),
     )

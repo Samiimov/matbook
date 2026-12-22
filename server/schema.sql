@@ -269,3 +269,13 @@ CREATE TABLE IF NOT EXISTS instructional_essays (
     current jsonb NOT NULL,
     previous jsonb
 );
+
+-- The owner's questions about an instructional. "answer" is null until Codex has replied.
+CREATE TABLE IF NOT EXISTS instructional_questions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    instructional_id uuid NOT NULL REFERENCES instructionals ON DELETE CASCADE,
+    question text NOT NULL,
+    job_id uuid,
+    answer jsonb,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

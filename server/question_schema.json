@@ -1,0 +1,21 @@
+{
+  "$comment": "Matbook answer to a question, version 1. Labels: S transcript segments, G guides.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answered", "paragraphs"],
+  "properties": {
+    "answered": {"type": "boolean"},
+    "paragraphs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "evidence"],
+        "properties": {
+          "text": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

@@ -368,11 +368,12 @@ def test_text_jobs(codex, kind, schema):
         assert "Knee Slice" in call["stdin"] and server.posted["result"]["same"] is True
 
 
-@pytest.mark.parametrize("kind", ["chart", "essay"])
+@pytest.mark.parametrize("kind", ["chart", "essay", "question"])
 def test_instructional_jobs(codex, kind):
     server = FakeServer(mode="transcript-only")
     payload = {
         "name": "Camping Origins",
+        "question": "Why {this}?",
         "instructor": "",
         "guides": [
             {
@@ -430,6 +431,9 @@ def test_instructional_jobs(codex, kind):
     if kind == "chart":
         assert "B1: situation: Low shield" in call["stdin"]
         assert server.posted["result"]["boxes"][0]["ref"] == "N1"
+    elif kind == "question":
+        assert "Question: Why {this}?" in call["stdin"]
+        assert server.posted["result"]["answered"] is True
     else:
         assert "250 to 500 words" in call["stdin"]
         assert len(server.posted["result"]["paragraphs"]) == 2

@@ -902,3 +902,10 @@ dialog li a {
   height: calc(100dvh - 232px);
   min-height: 360px;
 }
+.essay article {
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.flow-canvas:not(.editing) .react-flow__handle {
+  visibility: hidden;
+}
