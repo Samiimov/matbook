@@ -137,3 +137,38 @@ def build_titles_prompt(payload: dict) -> str:
             f"  Said at the start: {chapter['spoken'] or '(not transcribed)'}",
         ]
     return TITLES.format(chapters="\n".join(lines))
+
+
+PICK = Path(__file__).with_name("pick.md").read_text()
+SEARCH = Path(__file__).with_name("search.md").read_text()
+
+
+def build_pick_prompt(payload: dict) -> str:
+    lines = []
+    for video in payload["videos"]:
+        lines += [
+            video["label"],
+            f"  Chapters: {'; '.join(video['chapters']) or '(not indexed)'}",
+            f"  Techniques: {'; '.join(video['techniques']) or '(none)'}",
+        ]
+    return PICK.format(
+        problem=" ".join(payload["problem"].split()), videos="\n".join(lines)
+    )
+
+
+def build_search_prompt(payload: dict) -> str:
+    lines = []
+    for part in payload["parts"]:
+        lines.append(f"{part['label']}")
+        chapters = sorted(part["chapters"], key=lambda c: c["startMs"])
+        for segment in part["segments"]:
+            while chapters and chapters[0]["startMs"] <= segment["startMs"]:
+                current = chapters.pop(0)
+                if not chapters or chapters[0]["startMs"] > segment["startMs"]:
+                    lines.append(f"  Chapter: {current['title']}")
+            lines.append(f"  {segment['label']}: {segment['text']}")
+    return SEARCH.format(
+        problem=" ".join(payload["problem"].split()),
+        guides=guide_lines(payload),
+        parts="\n".join(lines),
+    )

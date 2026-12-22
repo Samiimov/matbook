@@ -1,5 +1,6 @@
 """Text-only Codex jobs: duplicate checks (match), combined guides (combine) and flow charts (chart)
-essays (essay) answers (question) and chapter titles (titles)."""
+essays (essay) answers (question) chapter titles (titles)
+and help with a problem (pick, search)."""
 
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
@@ -7,7 +8,16 @@ from pydantic import BaseModel, Field, ValidationError
 from .ai import Ai
 from .grouping import CURRENT_VERSIONS
 
-TEXT_KINDS = ("combine", "match", "chart", "essay", "question", "titles")
+TEXT_KINDS = (
+    "combine",
+    "match",
+    "chart",
+    "essay",
+    "question",
+    "titles",
+    "pick",
+    "search",
+)
 
 
 def summary_of(draft) -> dict:
@@ -103,6 +113,10 @@ def accept(conn, row, data):
         from .titles import accept_titles
 
         return accept_titles(conn, row, data)
+    if row["kind"] in ("pick", "search"):
+        from . import find
+
+        return find.accept(conn, row, data)
     from .combine_guides import accept_combined
 
     return accept_combined(conn, row, data)

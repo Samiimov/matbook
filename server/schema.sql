@@ -309,3 +309,12 @@ CREATE TABLE IF NOT EXISTS title_proposals (
     proposals jsonb NOT NULL,
     ai text NOT NULL
 );
+
+-- Problems the owner looked for help with, across the whole library.
+CREATE TABLE IF NOT EXISTS library_searches (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    problem text NOT NULL,
+    job_id uuid,
+    answer jsonb,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

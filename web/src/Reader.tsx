@@ -207,7 +207,13 @@ export function Reader({
         <a
           aria-label="Library"
           className="back"
-          href={url({ guide: '', step: '', mode: '', chart: '' })}
+          href={url({
+            view: 'techniques',
+            guide: '',
+            step: '',
+            mode: '',
+            chart: '',
+          })}
         >
           Library
         </a>

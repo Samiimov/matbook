@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('alias search, clear and filters', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?view=techniques')
   const search = page.getByRole('searchbox'),
     cards = page.getByTestId('card')
   await search.fill('#halfgard #kneecut')
@@ -42,7 +42,7 @@ test('newest query wins', async ({ page }) => {
     if (route.request().url().includes('sweep')) await gate
     await route.fulfill({ response })
   })
-  await page.goto('/')
+  await page.goto('/?view=techniques')
   const search = page.getByRole('searchbox')
   const pending = page.waitForRequest((req) => req.url().includes('sweep'))
   await search.fill('#sweep')

@@ -23,8 +23,10 @@ from .prompt import (
     build_combine_prompt,
     build_essay_prompt,
     build_match_prompt,
+    build_pick_prompt,
     build_prompt,
     build_question_prompt,
+    build_search_prompt,
     build_titles_prompt,
 )
 
@@ -36,6 +38,8 @@ TEXT_PROMPTS = {
     "essay": build_essay_prompt,
     "question": build_question_prompt,
     "titles": build_titles_prompt,
+    "pick": build_pick_prompt,
+    "search": build_search_prompt,
 }
 
 SCHEMA = Path(
