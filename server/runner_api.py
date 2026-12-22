@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Re
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import chart_suggest
+from . import chart_suggest, essay
 from .combine import TEXT_KINDS
 from .db import Database
 from .events import base, log, plural
@@ -132,10 +132,9 @@ def claim(data: Claim, request: Request, conn: Database):
             from .combine_guides import claim_payload
 
             # Text-only jobs need no video file; combine rechecks privacy per version.
-            if row["kind"] == "chart":
-                payload = chart_suggest.claim_payload(
-                    conn, request.app.state.media_root, row
-                )
+            if row["kind"] in ("chart", "essay"):
+                writer = chart_suggest if row["kind"] == "chart" else essay
+                payload = writer.claim_payload(conn, request.app.state.media_root, row)
             else:
                 payload = claim_payload(conn, row)
             if payload is None:

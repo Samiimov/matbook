@@ -23,7 +23,7 @@ WORKDIR /app/runner
 COPY runner/pyproject.toml runner/uv.lock ./
 RUN uv sync --frozen --no-dev --extra whisper --no-install-project
 COPY runner/matbook_runner matbook_runner
-COPY server/analysis_schema.json server/combine_schema.json server/match_schema.json server/chart_schema.json /app/server/
+COPY server/analysis_schema.json server/combine_schema.json server/match_schema.json server/chart_schema.json server/essay_schema.json /app/server/
 RUN uv sync --frozen --no-dev --extra whisper \
     # The container runs as the owner's UID; these mount points must be writable by it.
     && install -d -m 1777 /models /codex

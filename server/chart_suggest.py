@@ -169,9 +169,14 @@ def preview(key: UUID, options: Options, request: Request, conn: Database):
     root = request.app.state.media_root
     instructional, parts, guides = gather(conn, root, key, options.includeOwn)
     calls = batches(parts)
+    return preview_of((instructional, parts, guides), len(calls), MAX_CALLS, calls)
+
+
+def preview_of(found, calls: int, most: int, content) -> dict:
+    instructional, parts, guides = found
     return {
-        "calls": len(calls),
-        "maxCalls": MAX_CALLS,
+        "calls": calls,
+        "maxCalls": most,
         "words": sum(len(s["text"].split()) for p in parts for s in p["segments"]),
         "parts": [
             {
@@ -185,24 +190,57 @@ def preview(key: UUID, options: Options, request: Request, conn: Database):
         "guides": [
             {"id": g["id"], "name": g["name"], "reason": g["reason"]} for g in guides
         ],
-        "digest": digest(instructional, calls, guides),
+        "digest": digest(instructional, content, guides),
     }
 
 
-def latest_run(conn, key: UUID) -> list:
+def latest_run(conn, kind: str, key: UUID) -> list:
     return conn.execute(
-        """SELECT id, status, error FROM analyses WHERE kind='chart' AND target_id=%s
+        """SELECT id, status, error FROM analyses WHERE kind=%s AND target_id=%s
         AND payload->>'run' = (SELECT payload->>'run' FROM analyses
-            WHERE kind='chart' AND target_id=%s ORDER BY created_at DESC LIMIT 1)
+            WHERE kind=%s AND target_id=%s ORDER BY created_at DESC LIMIT 1)
         ORDER BY created_at""",
-        (key, key),
+        (kind, key, kind, key),
     ).fetchall()
+
+
+def label_parts(parts, number: int = 0):
+    """Parts as sent, with segments numbered on from the given number."""
+    labeled = []
+    for i, part in enumerate(parts, 1):
+        segments = []
+        for s in part["segments"]:
+            number += 1
+            segments.append({"label": f"S{number}", **s})
+        row = part["row"]
+        labeled.append(
+            {
+                "label": f"P{i}",
+                "partId": str(row["id"]),
+                "videoId": row["video_id"],
+                "name": row["name"],
+                "title": row["title"],
+                "segments": segments,
+            }
+        )
+    return labeled, number
+
+
+def label_guides(guides) -> list[dict]:
+    return [
+        {
+            "label": f"G{i}",
+            "techniqueId": str(g["id"]),
+            **{k: g[k] for k in ("name", "position", "role", "cues")},
+        }
+        for i, g in enumerate((g for g in guides if not g["reason"]), 1)
+    ]
 
 
 @router.post("/{key}/suggest", status_code=202, dependencies=write)
 def suggest(key: UUID, options: Confirmed, request: Request, conn: Database):
     locked(conn, key)  # so a double submit cannot queue two runs
-    if any(j["status"] in ACTIVE for j in latest_run(conn, key)):
+    if job_state(latest_run(conn, "chart", key))["active"]:
         raise HTTPException(409, "Suggestions are already being written.")
     root = request.app.state.media_root
     instructional, parts, guides = gather(conn, root, key, options.includeOwn)
@@ -217,37 +255,14 @@ def suggest(key: UUID, options: Confirmed, request: Request, conn: Database):
         )
     run, number = str(uuid4()), 0
     for call in calls:
-        labeled = []
-        for i, part in enumerate(call, 1):
-            segments = []
-            for s in part["segments"]:
-                number += 1
-                segments.append({"label": f"S{number}", **s})
-            row = part["row"]
-            labeled.append(
-                {
-                    "label": f"P{i}",
-                    "partId": str(row["id"]),
-                    "videoId": row["video_id"],
-                    "name": row["name"],
-                    "title": row["title"],
-                    "segments": segments,
-                }
-            )
+        labeled, number = label_parts(call, number)
         payload = {
             "run": run,
             "includeOwn": options.includeOwn,
             "name": instructional["name"],
             "instructor": instructional["instructor"],
             "parts": labeled,
-            "guides": [
-                {
-                    "label": f"G{i}",
-                    "techniqueId": str(g["id"]),
-                    **{k: g[k] for k in ("name", "position", "role", "cues")},
-                }
-                for i, g in enumerate((g for g in guides if not g["reason"]), 1)
-            ],
+            "guides": label_guides(guides),
             "boxes": [],
         }
         conn.execute(
@@ -262,7 +277,10 @@ def suggest(key: UUID, options: Confirmed, request: Request, conn: Database):
 def state(key: UUID, conn: Database):
     if not conn.execute("SELECT 1 FROM instructionals WHERE id=%s", (key,)).fetchone():
         raise HTTPException(404, "Unknown instructional")
-    jobs = latest_run(conn, key)
+    return job_state(latest_run(conn, "chart", key))
+
+
+def job_state(jobs) -> dict:
     errors = list(dict.fromkeys(j["error"] for j in jobs if j["error"]))
     return {
         "active": any(j["status"] in ACTIVE for j in jobs),
@@ -276,16 +294,20 @@ def state(key: UUID, conn: Database):
 
 @router.post("/{key}/suggest/cancel", status_code=204, dependencies=write)
 def cancel(key: UUID, conn: Database):
-    conn.execute(
-        """UPDATE analyses SET status='canceled', lease_until=NULL
-        WHERE kind='chart' AND target_id=%s AND status = ANY(%s)""",
-        (key, list(ACTIVE)),
-    )
+    cancel_jobs(conn, "chart", key)
     return Response(status_code=204)
 
 
-def claim_payload(conn, root, row) -> dict | None:
-    """What may be sent now: privacy, parts, guides and boxes are all looked up again."""
+def cancel_jobs(conn, kind: str, key: UUID):
+    conn.execute(
+        """UPDATE analyses SET status='canceled', lease_until=NULL
+        WHERE kind=%s AND target_id=%s AND status = ANY(%s)""",
+        (kind, key, list(ACTIVE)),
+    )
+
+
+def recheck(conn, root, row):
+    """The parts and guides that may still be sent, with the allowed guides' ids; or None."""
     key, payload = row["target_id"], row["payload"]
     parts = {
         str(p["id"]): p
@@ -313,6 +335,16 @@ def claim_payload(conn, root, row) -> dict | None:
         if not g["reason"]
     }
     guides = [g for g in payload["guides"] if g["techniqueId"] in allowed]
+    return kept, guides, allowed
+
+
+def claim_payload(conn, root, row) -> dict | None:
+    """What may be sent now: privacy, parts, guides and boxes are all looked up again."""
+    checked = recheck(conn, root, row)
+    if not checked:
+        return None
+    kept, guides, allowed = checked
+    key, payload = row["target_id"], row["payload"]
     by_guide = {g["techniqueId"]: g["label"] for g in guides}
     boxes = []
     for box in conn.execute(
@@ -368,6 +400,25 @@ def clean(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).replace("\0", "").split())[:200]
 
 
+def sources_of(payload) -> dict:
+    """What each label Codex may cite stands for."""
+    segments = {
+        s["label"]: {
+            "videoId": p["videoId"],
+            "name": p["name"],
+            "startMs": s["startMs"],
+            "endMs": s["endMs"],
+        }
+        for p in payload["parts"]
+        for s in p["segments"]
+    }
+    guides = {
+        g["label"]: {"techniqueId": g["techniqueId"], "name": g["name"]}
+        for g in payload["guides"]
+    }
+    return segments | guides
+
+
 def accept_chart(conn, row, data):
     try:
         answer = AIChart.model_validate(data)
@@ -383,16 +434,6 @@ def accept_chart(conn, row, data):
     ).fetchone():
         finish(conn, row["id"], "canceled", "The instructional was deleted.")
         return {"ok": False}
-    sources = {
-        s["label"]: {
-            "videoId": p["videoId"],
-            "name": p["name"],
-            "startMs": s["startMs"],
-            "endMs": s["endMs"],
-        }
-        for p in payload["parts"]
-        for s in p["segments"]
-    }
     guides = {}
     for g in payload["guides"]:
         # A guide deleted while Codex was writing is simply unknown.
@@ -400,7 +441,7 @@ def accept_chart(conn, row, data):
             "SELECT 1 FROM techniques WHERE id=%s", (g["techniqueId"],)
         ).fetchone():
             guides[g["label"]] = g
-            sources[g["label"]] = {"techniqueId": g["techniqueId"], "name": g["name"]}
+    sources = sources_of({**payload, "guides": list(guides.values())})
     rejected = {
         r["key"]
         for r in conn.execute(

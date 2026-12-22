@@ -871,3 +871,21 @@ dialog li a {
   display: inline;
   margin: 0;
 }
+.essay {
+  max-width: 68ch;
+  padding-bottom: 16px;
+}
+.essay-text {
+  line-height: 1.65;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.essay form {
+  margin: 0;
+}
+.essay-actions {
+  margin-top: 12px;
+}
+.essay .chart-sources {
+  margin: 0 0 18px;
+}

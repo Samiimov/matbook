@@ -24,14 +24,11 @@ export function ChartWords({
   }
   return (
     <div className="chart-words" data-testid="chart-words">
-      <div className="row spread">
-        <h3>In words</h3>
-        <div className="row">
-          {note && <small role="status">{note}</small>}
-          <button className="chip" onClick={copy}>
-            Copy text
-          </button>
-        </div>
+      <div className="row">
+        <button className="chip" onClick={copy}>
+          Copy text
+        </button>
+        {note && <small role="status">{note}</small>}
       </div>
       {blocks.map(({ box, lines }) => (
         <section key={box.id} id={'words-' + box.id}>

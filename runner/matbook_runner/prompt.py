@@ -62,25 +62,47 @@ def build_match_prompt(payload: dict) -> str:
 CHART = Path(__file__).with_name("chart.md").read_text()
 
 
+ESSAY = Path(__file__).with_name("essay.md").read_text()
+
+
+def guide_lines(payload: dict) -> str:
+    return (
+        "\n".join(
+            f"{g['label']}: {g['name']} ({g['position']}, {g['role']}): "
+            + "; ".join(" ".join(c.split()) for c in g["cues"])
+            for g in payload["guides"]
+        )
+        or "(none)"
+    )
+
+
+def part_lines(payload: dict) -> str:
+    lines = []
+    for part in payload["parts"]:
+        lines.append(f"{part['label']} — {part['title']}")
+        lines += [f"  {s['label']}: {s['text']}" for s in part["segments"]]
+    return "\n".join(lines)
+
+
+def build_essay_prompt(payload: dict) -> str:
+    return ESSAY.format(
+        name=payload["name"],
+        instructor=payload["instructor"].strip() or "(not given)",
+        guides=guide_lines(payload),
+        parts=part_lines(payload),
+    )
+
+
 def build_chart_prompt(payload: dict) -> str:
-    guides = [
-        f"{g['label']}: {g['name']} ({g['position']}, {g['role']}): "
-        + "; ".join(" ".join(c.split()) for c in g["cues"])
-        for g in payload["guides"]
-    ]
     boxes = [
         f"{b['label']}: {b['kind']}: {b['text']}"
         + (f" (guide {b['guide']})" if b["guide"] else "")
         for b in payload["boxes"]
     ]
-    parts = []
-    for part in payload["parts"]:
-        parts.append(f"{part['label']} — {part['title']}")
-        parts += [f"  {s['label']}: {s['text']}" for s in part["segments"]]
     return CHART.format(
         name=payload["name"],
         instructor=payload["instructor"].strip() or "(not given)",
-        guides="\n".join(guides) or "(none)",
+        guides=guide_lines(payload),
         boxes="\n".join(boxes) or "(none)",
-        parts="\n".join(parts),
+        parts=part_lines(payload),
     )

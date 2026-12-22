@@ -314,7 +314,7 @@ export function Analyses() {
       {jobs?.map((job) => (
         <RequestCard key={job.id} job={job} act={post} />
       ))}
-      {!!items?.length && <h2>Sections and flow charts</h2>}
+      {!!items?.length && <h2>Sections, flow charts and essays</h2>}
       {items?.length === 0 && jobs?.length === 0 && <p>No analyses yet.</p>}
       {items?.map((a) => (
         <article key={a.id} data-testid="analysis">
@@ -323,17 +323,18 @@ export function Analyses() {
             <small>{modeLabels[a.mode]}</small>
           </div>
           <h2>{a.name}</h2>
-          {a.kind === 'chart' ? (
+          {a.kind === 'chart' || a.kind === 'essay' ? (
             <a
               className="original"
               href={
                 url({
                   view: 'instructionals',
                   instructional: a.targetId ?? '',
-                }) + '#chart'
+                }) +
+                ('#' + a.kind)
               }
             >
-              Open flow chart
+              {a.kind === 'chart' ? 'Open flow chart' : 'Open essay'}
             </a>
           ) : (
             <small>

@@ -6,10 +6,10 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { clock, url } from './api'
+import { url } from './api'
 import { ChartWords } from './ChartWords'
+import { Sources } from './Sources'
 import { SuggestLinks } from './SuggestLinks'
-import { VideoPreview } from './VideoPreview'
 import {
   boxLabels,
   kindLabels,
@@ -20,7 +20,6 @@ import {
   type Box,
   type BoxKind,
   type ChartActions,
-  type Evidence,
 } from './chart'
 
 // The diagram library is large, so it loads only when a chart with boxes is opened.
@@ -71,61 +70,6 @@ function Confirm({
       </button>
       <button onClick={onNo}>Keep</button>
     </span>
-  )
-}
-
-/** The moments and guides a suggestion was based on, so it can be checked. */
-function Sources({
-  evidence,
-  instructional,
-}: {
-  evidence: Evidence[]
-  instructional: string
-}) {
-  const [playing, setPlaying] = useState<number>()
-  if (!evidence.length) return null
-  const shown = playing === undefined ? undefined : evidence[playing]
-  return (
-    <div className="chart-sources">
-      <small>Based on:</small>
-      {evidence.map((e, i) => {
-        const name = e.name.split('/').pop()
-        return 'videoId' in e ? (
-          <button
-            key={i}
-            className="chip"
-            aria-label={`Play ${name} at ${clock(e.startMs)}`}
-            aria-expanded={playing === i}
-            title={e.name}
-            onClick={() => setPlaying(playing === i ? undefined : i)}
-          >
-            ▶ {clock(e.startMs)}
-          </button>
-        ) : (
-          <a
-            key={i}
-            href={url({
-              view: '',
-              instructional: '',
-              guide: e.techniqueId,
-              chart: instructional,
-            })}
-          >
-            {name}
-          </a>
-        )
-      })}
-      {shown && 'videoId' in shown && (
-        <VideoPreview
-          key={playing}
-          videoId={shown.videoId}
-          startMs={shown.startMs}
-          controls
-          playsInline
-          autoPlay
-        />
-      )}
-    </div>
   )
 }
 
@@ -470,8 +414,8 @@ function ArrowRow({
   )
 }
 
-/** A form behind a heading, folded like the lists above it. */
-function FoldedForm({
+/** Anything behind a heading, folded like the lists of boxes and arrows. */
+function Fold({
   title,
   start = false,
   children,
@@ -528,7 +472,9 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
         </Suspense>
       )}
       {chart && !!boxes.length && (
-        <ChartWords chart={chart} instructional={id} />
+        <Fold title="In words">
+          <ChartWords chart={chart} instructional={id} />
+        </Fold>
       )}
       {chart && (
         <div data-testid="outline">
@@ -564,7 +510,7 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
       )}
       {chart && (
         <>
-          <FoldedForm title="Add a box" start={!boxes.length}>
+          <Fold title="Add a box" start={!boxes.length}>
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
@@ -617,8 +563,8 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
                 Add box
               </button>
             </form>
-          </FoldedForm>
-          <FoldedForm title="Connect two boxes">
+          </Fold>
+          <Fold title="Connect two boxes">
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
@@ -677,7 +623,7 @@ export function ChartEditor({ id, guides }: { id: string; guides: Guide[] }) {
                 Connect
               </button>
             </form>
-          </FoldedForm>
+          </Fold>
         </>
       )}
     </>
