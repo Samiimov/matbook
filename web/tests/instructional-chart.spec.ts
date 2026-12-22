@@ -425,6 +425,7 @@ test('dragging a box saves only its position', async ({ page }) => {
   const calls = await fakeChart(page, boxes, arrows)
   await reveal(page)
   await page.getByRole('button', { name: 'Edit chart' }).click()
+  await reveal(page) // the button is below the chart on a phone
   const at = (await node(page, 'b1').boundingBox())!
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
   await page.mouse.down()
@@ -831,4 +832,27 @@ test('nothing moves until editing is turned on', async ({ page }) => {
   await page.getByRole('button', { name: 'Done editing' }).click()
   await expect(edit).toBeVisible()
   await expect(node(page, 'b1').locator('.source')).toBeHidden()
+})
+
+test('the chart keeps its light look on a dark system, with room around it', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  await expect(page.locator('.react-flow')).toHaveClass(/light/)
+  await expect(page.locator('.react-flow')).not.toHaveCSS(
+    'background-color',
+    'rgb(20, 20, 20)',
+  )
+  const canvas = (await page.locator('.flow-canvas').boundingBox())!
+  const above = (await page
+    .getByRole('button', { name: 'Suggest links' })
+    .boundingBox())!
+  const below = (await page
+    .getByRole('button', { name: 'Edit chart' })
+    .boundingBox())!
+  expect(canvas.y - above.y - above.height).toBeGreaterThanOrEqual(12)
+  expect(below.y - canvas.y - canvas.height).toBeGreaterThanOrEqual(12)
 })

@@ -405,6 +405,40 @@ function ChapterEditor({
   )
 }
 
+/** A checkbox for several chapters at once; half-filled while only some are selected. */
+function PickAll({
+  label,
+  name,
+  picked,
+  total,
+  onChange,
+}: {
+  label: string
+  /** Tells the checkboxes of different videos apart for screen readers. */
+  name?: string
+  picked: number
+  total: number
+  onChange: (value: boolean) => void
+}) {
+  const some = picked > 0 && picked < total
+  return (
+    <label className="row pick-all">
+      <input
+        type="checkbox"
+        aria-label={name && `${label}: ${name}`}
+        disabled={!total}
+        checked={!!total && picked === total}
+        ref={(box) => {
+          if (box) box.indeterminate = some
+        }}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      {label}
+      {some && <small>{picked} selected</small>}
+    </label>
+  )
+}
+
 export function Chapters() {
   const [items, setItems] = useState<Entry[]>()
   const [available, setAvailable] = useState<Map<string, Video>>()
@@ -519,6 +553,42 @@ export function Chapters() {
         a.name.localeCompare(b.name, undefined, { numeric: true }) ||
         a.startMs - b.startMs,
     )
+  // "All" means what is listed now: a search narrows it to the matching chapters.
+  const pickable = (item: Entry) =>
+    missing(item)
+      ? []
+      : item.chapters
+          .filter((c) => matches(item.name) || matches(c.title))
+          .map((c) => c.startMs)
+  const pickedOf = (item: Entry) => {
+    const now = new Set(picked[item.id])
+    return pickable(item).filter((start) => now.has(start)).length
+  }
+  // Not analyzed yet, not in progress and long enough: what its own checkbox would allow.
+  const analyzable = (item: Entry) =>
+    pickable(item).filter((start) => {
+      const i = item.chapters.findIndex((c) => c.startMs === start)
+      const end = item.chapters[i + 1]?.startMs ?? item.durationMs
+      const status = history?.get(`${item.id}:${start}:${end}`)?.status
+      return (
+        end - start >= 10000 &&
+        status !== 'done' &&
+        !(status && activeAnalysis.includes(status))
+      )
+    })
+  function pickAll(items: Entry[], value: boolean) {
+    const next = { ...picked }
+    for (const item of items) {
+      const shown = new Set(pickable(item))
+      const others = (next[item.id] ?? []).filter((start) => !shown.has(start))
+      next[item.id] = value ? [...others, ...shown] : others
+    }
+    setPicked(next)
+  }
+  const choosable = filtered.filter((item) => pickable(item).length)
+  const shownChapters = choosable.reduce((n, i) => n + pickable(i).length, 0)
+  const shownPicked = choosable.reduce((n, i) => n + pickedOf(i), 0)
+  const pickedVideos = new Set(pickedParts.map((part) => part.videoId)).size
   // Searching shows matching chapters without changing what you collapsed.
   const expanded = (item: Entry) => open.has(item.id) || !!term
   function setAll(ids: string[], value: boolean) {
@@ -591,9 +661,16 @@ export function Chapters() {
         </small>
       </div>
       <div className="row instructional-bar">
+        <PickAll
+          label={`Select all ${choosable.length === 1 ? 'chapters' : `${choosable.length} videos`} shown`}
+          picked={shownPicked}
+          total={shownChapters}
+          onChange={(value) => pickAll(choosable, value)}
+        />
         <strong>
           {pickedParts.length} chapter{pickedParts.length === 1 ? '' : 's'}{' '}
           selected
+          {pickedVideos > 1 && ` from ${pickedVideos} videos`}
         </strong>
         <button
           className="dark"
@@ -676,6 +753,17 @@ export function Chapters() {
               {item.status} · {item.stage || `${item.chapters.length} chapters`}
               {item.profile && ` · ${item.profile}`}
             </small>
+            {!!pickable(item).length && (
+              <div className="row">
+                <PickAll
+                  label={`Add all ${pickable(item).length} chapters to instructional`}
+                  name={item.name}
+                  picked={pickedOf(item)}
+                  total={pickable(item).length}
+                  onChange={(value) => pickAll([item], value)}
+                />
+              </div>
+            )}
             {item.error && <p role="alert">{item.error}</p>}
             {missing(item) && (
               <p className="notice">
@@ -724,6 +812,14 @@ export function Chapters() {
                       onClick={() => review(item, selected)}
                     >
                       Analyze selected ({selected.length})
+                    </button>
+                    <button
+                      disabled={!analyzable(item).length}
+                      onClick={() =>
+                        setChecked({ ...checked, [key]: analyzable(item) })
+                      }
+                    >
+                      Select all to analyze ({analyzable(item).length})
                     </button>
                     <button
                       disabled={!selected.length}
