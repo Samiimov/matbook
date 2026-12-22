@@ -241,10 +241,8 @@ export default function FlowCanvas({
           }
           nodesConnectable
           deleteKeyCode={null}
-          zoomOnScroll={false}
-          preventScrolling={false}
           minZoom={0.2}
-          maxZoom={1.5}
+          maxZoom={2}
           {...(phone
             ? {
                 defaultViewport: {
@@ -266,8 +264,8 @@ export default function FlowCanvas({
         <small>
           Click a box to see only its connections. Drag a box to move it, drag
           between the dots to connect, and drag the background to pan. Zoom with
-          the buttons or by pinching. The outline below does everything without
-          dragging.
+          the mouse wheel, the buttons or by pinching. The outline below does
+          everything without dragging.
         </small>
       </div>
     </div>

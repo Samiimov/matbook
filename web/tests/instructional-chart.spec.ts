@@ -695,3 +695,31 @@ test('the forms are folded, except when there is nothing yet', async ({
   await expect(outline(page)).toContainText('Mount')
   await expect(page.getByLabel('Box label')).toBeVisible()
 })
+
+test('the mouse wheel zooms toward the pointer', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { boxes, arrows } = sample()
+  await fakeChart(page, boxes, arrows)
+  await reveal(page)
+  const scrolled = () => page.evaluate(() => window.scrollY)
+  const top = await scrolled()
+  const start = await zoomOf(page)
+  const before = (await node(page, 'b3').boundingBox())!
+  const x = before.x + before.width / 2
+  const y = before.y + before.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, -200)
+  await expect.poll(() => zoomOf(page)).toBeGreaterThan(start)
+  // The box under the pointer stays under it, and the page does not move.
+  const after = (await node(page, 'b3').boundingBox())!
+  expect(Math.abs(after.x + after.width / 2 - x)).toBeLessThan(3)
+  expect(Math.abs(after.y + after.height / 2 - y)).toBeLessThan(3)
+  expect(await scrolled()).toBe(top)
+  const near = await zoomOf(page)
+  await page.mouse.wheel(0, 400)
+  await expect.poll(() => zoomOf(page)).toBeLessThan(near)
+  // Beside the chart, the wheel scrolls the page as usual.
+  await page.mouse.move(10, 450)
+  await page.mouse.wheel(0, -200)
+  await expect.poll(scrolled).not.toBe(top)
+})
