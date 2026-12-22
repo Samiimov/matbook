@@ -399,3 +399,74 @@ test('rename a part', async ({ page }) => {
   await first.getByLabel('Part title').fill('   ')
   await expect(first.getByRole('button', { name: 'Save title' })).toBeDisabled()
 })
+
+test('the instructional checkbox stays in the same place on every chapter', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await chapters(page)
+  await page.unroute('**/api/chapter-analyses')
+  await page.route('**/api/chapter-analyses', (r) =>
+    r.fulfill({
+      json: [
+        {
+          videoId: videos[0].id,
+          startMs: 30000,
+          endMs: 60000,
+          status: 'done',
+          drafts: [{ id: 'g-a', name: 'Pressure Passing Entry' }],
+        },
+      ],
+    }),
+  )
+  await page.reload()
+  await expect(
+    page.getByRole('link', { name: 'Pressure Passing Entry' }),
+  ).toBeVisible()
+  const left = async (title: string) =>
+    (await pick(page, title, 0).boundingBox())!.x
+  expect(await left('Pressure pass')).toBe(await left('Opening'))
+  expect(await left('Finish')).toBe(await left('Opening'))
+})
+
+test('analyzed techniques are listed below the actions as visible links', async ({
+  page,
+}) => {
+  await chapters(page)
+  await page.route('**/api/chapter-analyses', (r) =>
+    r.fulfill({
+      json: [
+        {
+          videoId: videos[0].id,
+          startMs: 30000,
+          endMs: 60000,
+          status: 'done',
+          drafts: [
+            { id: 'g-a', name: 'Pressure Passing Entry' },
+            { id: 'g-b', name: '压力过腿系统'.repeat(12) },
+          ],
+        },
+      ],
+    }),
+  )
+  await page.reload()
+  const list = page.getByRole('list', { name: 'Techniques in Pressure pass' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  const link = list.getByRole('link', { name: 'Pressure Passing Entry' })
+  await expect(link).toHaveAttribute('href', /guide=g-a/)
+  await expect(link).toHaveCSS('text-decoration-line', 'underline')
+  const again = (await page
+    .getByRole('button', { name: 'Analyze again' })
+    .boundingBox())!
+  const done = (await page
+    .getByRole('link', { name: 'Done', exact: true })
+    .boundingBox())!
+  const first = (await link.boundingBox())!
+  const second = (await list.getByRole('link').nth(1).boundingBox())!
+  expect(first.y).toBeGreaterThanOrEqual(again.y + again.height)
+  expect(first.y).toBeGreaterThanOrEqual(done.y + done.height)
+  expect(second.y).toBeGreaterThanOrEqual(first.y + first.height)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+})

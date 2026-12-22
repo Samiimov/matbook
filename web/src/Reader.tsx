@@ -167,6 +167,10 @@ export function Reader({
     }
   }
   const p = new URLSearchParams(location.search)
+  // Set when the guide was opened from an instructional's chart. Only a plain id is trusted.
+  const chartParam = p.get('chart')
+  const chart =
+    chartParam && /^[A-Za-z0-9-]{1,64}$/.test(chartParam) ? chartParam : ''
   const initial = Number(p.get('step'))
   const [index, setIndex] = useState(g.steps[initial] ? initial : 0)
   const [deep, setDeep] = useState(p.get('mode') === 'study')
@@ -181,11 +185,29 @@ export function Reader({
   }
   return (
     <>
+      {chart && (
+        <p>
+          <a
+            href={
+              url({
+                view: 'instructionals',
+                instructional: chart,
+                guide: '',
+                chart: '',
+                step: '',
+                mode: '',
+              }) + '#chart'
+            }
+          >
+            ← Back to chart
+          </a>
+        </p>
+      )}
       <div className="row spread">
         <a
           aria-label="Library"
           className="back"
-          href={url({ guide: '', step: '', mode: '' })}
+          href={url({ guide: '', step: '', mode: '', chart: '' })}
         >
           Library
         </a>

@@ -1,3 +1,4 @@
+import math
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -5,8 +6,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 
@@ -67,6 +71,14 @@ def public_origin() -> str | None:
     )
 
 
+def finite(error: dict) -> dict:
+    """An echoed Infinity or NaN cannot be written as JSON, so show it as text."""
+    value = error.get("input")
+    if isinstance(value, float) and not math.isfinite(value):
+        return {**error, "input": str(value)}
+    return error
+
+
 def create_app(database: str = db.DATABASE) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
@@ -76,6 +88,14 @@ def create_app(database: str = db.DATABASE) -> FastAPI:
         yield
 
     app = FastAPI(lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, error: RequestValidationError):
+        detail = [finite(e) for e in error.errors()]
+        return JSONResponse(
+            status_code=422, content={"detail": jsonable_encoder(detail)}
+        )
+
     app.state.database = database
     app.state.media_root = media.ROOT
     app.state.output = media.OUTPUT

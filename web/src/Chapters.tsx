@@ -767,16 +767,6 @@ export function Chapters() {
                         </span>
                       </button>
                       <div className="row chapter-actions">
-                        {result && (
-                          <a href="/?view=analyses">
-                            {analysisLabels[result.status]}
-                          </a>
-                        )}
-                        {result?.drafts.map((d) => (
-                          <a key={d.id} href={url({ view: '', guide: d.id })}>
-                            {d.name}
-                          </a>
-                        ))}
                         {!missing(item) && (
                           <label className="row">
                             <input
@@ -797,9 +787,6 @@ export function Chapters() {
                             />
                             Add to instructional
                           </label>
-                        )}
-                        {done && !result?.drafts.length && (
-                          <small>No drafts found</small>
                         )}
                         {allowed &&
                           !busy &&
@@ -839,6 +826,28 @@ export function Chapters() {
                               </button>
                             </>
                           ))}
+                        {result && (
+                          <a href="/?view=analyses">
+                            {analysisLabels[result.status]}
+                          </a>
+                        )}
+                        {done && !result?.drafts.length && (
+                          <small>No drafts found</small>
+                        )}
+                        {!!result?.drafts.length && (
+                          <ul
+                            className="chapter-techniques"
+                            aria-label={'Techniques in ' + chapter.title}
+                          >
+                            {result.drafts.map((d) => (
+                              <li key={d.id}>
+                                <a href={url({ view: '', guide: d.id })}>
+                                  {d.name} <span aria-hidden="true">→</span>
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                       {playing === id && (
                         <VideoPreview
