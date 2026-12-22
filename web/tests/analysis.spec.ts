@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('analyze a section and review the AI draft', async ({ page }) => {
   test.setTimeout(60000)
-  await page.goto('/')
+  await page.goto('/?view=techniques')
   await page.getByRole('link', { name: 'Videos' }).click()
   await page.getByTestId('folder').filter({ hasText: 'Series' }).click()
   await page.getByText('Advanced: what may be sent').click()

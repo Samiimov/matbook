@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import { Home } from './Home'
 import { Library } from './Library'
 import { Editor } from './Editor'
 import { Reader } from './Reader'
@@ -44,7 +45,12 @@ function App() {
     if (error) return 'Guide unavailable.'
     if (id && !guide) return 'Loading…'
     if (edit) return <Editor current={guide} />
-    return guide ? <Reader guide={guide} onChange={setGuide} /> : <Library />
+    if (guide) return <Reader guide={guide} onChange={setGuide} />
+    // Addresses with a search or filter have always opened the technique list.
+    const listed =
+      view === 'techniques' ||
+      ['q', 'position', 'role'].some((key) => params.get(key))
+    return listed ? <Library /> : <Home />
   }
   return (
     <>
@@ -54,7 +60,8 @@ function App() {
             <i>///</i> Matbook
           </a>
           <div className="links">
-            <a href="/">Techniques</a>
+            <a href="/">Find help</a>
+            <a href="/?view=techniques">Techniques</a>
             <a href="/?view=videos">Videos</a>
             <a href="/?view=chapters">Chapters</a>
             <a href="/?view=instructionals">Instructionals</a>

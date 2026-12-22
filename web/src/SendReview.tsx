@@ -41,6 +41,8 @@ export function SendReview({
   title,
   intro,
   sends,
+  what = "the instructional's name and instructor, the titles and transcripts of those parts",
+  unit = 'part',
   offerOwn = false,
   extra,
   endpoint,
@@ -50,6 +52,9 @@ export function SendReview({
   title: string
   intro: ReactNode
   sends: string
+  /** The material itself, named before the rest of what is sent. */
+  what?: string
+  unit?: string
   offerOwn?: boolean
   /** Sent along when confirming. */
   extra?: object
@@ -145,7 +150,7 @@ export function SendReview({
               <strong>
                 {count(preview.calls, aiNames[choice.ai] + ' call')}
               </strong>{' '}
-              · {count(sent.length, 'part')} · {count(preview.words, 'word')} of
+              · {count(sent.length, unit)} · {count(preview.words, 'word')} of
               transcript · {count(guides.length, 'technique')}
             </p>
             {!!left.length && (
@@ -179,14 +184,13 @@ export function SendReview({
             )}
             {preview.calls > 0 && (
               <p className="disclosure">
-                Sent to {recipient(choice.ai)}: the instructional's name and
-                instructor, the titles and transcripts of those parts, {sends}.
-                No video, stills or audio.
+                Sent to {recipient(choice.ai)}: {what}, {sends}. No video,
+                stills or audio.
               </p>
             )}
             {!preview.calls && (
               <p>
-                No part has a transcript that may be sent. Analyze a part first.
+                No {unit} has a transcript that may be sent. Analyze one first.
               </p>
             )}
             {tooMany && (

@@ -1,0 +1,9 @@
+{
+  "$comment": "Matbook choice of videos to read, version 1. Labels: V videos.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["videos"],
+  "properties": {
+    "videos": {"type": "array", "items": {"type": "string"}}
+  }
+}

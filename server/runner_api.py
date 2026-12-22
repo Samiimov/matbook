@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Re
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import chart_suggest, essay, question, titles
+from . import chart_suggest, essay, find, question, titles
 from .ai import NAMES, Ai, limit_reached, pause, ready
 from .combine import TEXT_KINDS
 from .db import Database
@@ -124,6 +124,8 @@ WRITERS = {
     "essay": essay,
     "question": question,
     "titles": titles,
+    "pick": find,
+    "search": find,
 }
 
 

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 test('manual guide survives retry, verification and correction', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/?view=techniques')
   await page.getByText('New technique').click()
   await page.getByLabel('Technique name').fill('Practice pass')
   await page.getByLabel('Position').fill('Half Guard')

@@ -985,3 +985,36 @@ dialog li a {
 .title-review label span {
   min-width: 0;
 }
+.home h1 {
+  margin-bottom: 18px;
+}
+.home .page-section {
+  margin-top: 18px;
+}
+.quick {
+  margin-top: 18px;
+}
+.quick h2 {
+  font-size: 17px;
+  margin: 14px 0 4px;
+}
+.quick li,
+.help-techniques li {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.quick a,
+.help-techniques a {
+  color: #286858;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.meaning {
+  margin-bottom: 12px;
+}
+.meaning .chip {
+  text-align: left;
+}
+.home form .row {
+  margin-top: 14px;
+}

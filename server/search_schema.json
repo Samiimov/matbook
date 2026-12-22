@@ -1,0 +1,35 @@
+{
+  "$comment": "Matbook help with a problem, version 1. Labels: S transcript segments, G techniques.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meaning", "other", "answered", "paragraphs", "techniques"],
+  "properties": {
+    "meaning": {"type": "string"},
+    "other": {"type": "string"},
+    "answered": {"type": "boolean"},
+    "paragraphs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "evidence"],
+        "properties": {
+          "text": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "techniques": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["guide", "reason"],
+        "properties": {
+          "guide": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      }
+    }
+  }
+}

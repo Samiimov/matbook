@@ -6,7 +6,7 @@ What may come next, as of 2026-12-22. Being listed here is not approval to build
 
 | Feature | What it adds | State |
 |---|---|---|
-| Library search | Search what any instructor says and jump to the moment. Needs no AI for videos with a transcript. Later: questions across the whole library. | Search is designed in [smart indexing](superpowers/specs/2026-12-18-smart-indexing-design.md) (Phase 3); library-wide questions need a design |
+| Search by meaning without an AI | Find similar moments instantly with a small model on this computer. Worth adding if waiting for **Find help** gets in the way. | Idea |
 | Games and session planning | Training games taken from videos, and timed practice plans. | [Designed](superpowers/specs/2026-12-18-games-design.md); needs the owner's go-ahead |
 | Links across instructionals | Connect the flow charts of different instructors. | Idea |
 | Favorites, private notes and game plans | The owner's own layer on the library (FR-009). | Specified; needs a design |

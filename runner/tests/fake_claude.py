@@ -11,11 +11,15 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fake_codex import CHART, COMBINED, ESSAY, MATCH, RESULT, TITLES
+from fake_codex import CHART, COMBINED, ESSAY, HELP, MATCH, RESULT, TITLES
 
 
 def answer(schema):
     properties = schema["properties"]
+    if "meaning" in properties:
+        return HELP
+    if "videos" in properties:
+        return {"videos": ["V1"]}
     if "techniques" in properties:
         return RESULT
     if "boxes" in properties:

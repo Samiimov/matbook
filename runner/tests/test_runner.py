@@ -572,3 +572,62 @@ def test_titles_job_sends_pictures(codex, claude, ai):
     assert "Picture: none" in prompt[second:third] and "Image 2" in prompt[third:]
     assert "Private" not in prompt and "secret-id" not in prompt
     assert server.posted["result"]["titles"][0]["title"] == "Knee Pin Passing"
+
+
+def test_find_help(codex):
+    server = FakeServer(mode="transcript-only")
+    segments = [
+        {"label": f"S{n}", "startMs": at, "endMs": at + 1, "text": f"Said {n} {{x}}"}
+        for n, at in ((1, 1000), (2, 9000))
+    ]
+    payload = {
+        "searchId": "secret",
+        "problem": "They pass me\n on the {outside}",
+        "guides": [
+            {
+                "label": "G1",
+                "techniqueId": "secret",
+                "name": "Knee Cut",
+                "position": "Half Guard",
+                "role": "top",
+                "cues": ["Underhook"],
+            }
+        ],
+        "parts": [
+            {
+                "label": "V1",
+                "videoId": "secret",
+                "name": "Private/Vol 1.mp4",
+                "chapters": [
+                    {"startMs": 0, "title": "Opening"},
+                    {"startMs": 4000, "title": "Too early"},
+                    {"startMs": 8000, "title": "Framing"},
+                ],
+                "segments": segments,
+            }
+        ],
+    }
+    server.job.update(kind="search", payload=payload, stills=[])
+    assert go(server) == 1
+    (call,) = codex()
+    assert "Problem: They pass me on the {outside}" in call["stdin"]
+    assert (
+        "V1\n  Chapter: Opening\n  S1: Said 1 {x}\n  Chapter: Framing\n  S2: Said 2 {x}"
+        in call["stdin"]
+    )
+    assert "Private" not in call["stdin"] and "secret" not in call["stdin"]
+    assert server.posted["result"]["techniques"][0]["guide"] == "G1"
+
+
+def test_pick_videos(codex):
+    server = FakeServer(mode="transcript-only")
+    videos = [
+        {"label": "V1", "videoId": "secret", "chapters": ["A", "B"], "techniques": []}
+    ]
+    payload = {"problem": "Help", "videos": videos}
+    server.job.update(kind="pick", payload=payload, stills=[])
+    assert go(server) == 1
+    (call,) = codex()
+    assert "V1\n  Chapters: A; B\n  Techniques: (none)" in call["stdin"]
+    assert "secret" not in call["stdin"]
+    assert server.posted["result"] == {"videos": ["V1"]}

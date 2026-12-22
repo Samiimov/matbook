@@ -328,7 +328,11 @@ export function Analyses() {
             </small>
           </div>
           <h2>{a.name}</h2>
-          {a.kind === 'titles' ? (
+          {a.kind === 'pick' || a.kind === 'search' ? (
+            <a className="original" href="/">
+              Open Find help
+            </a>
+          ) : a.kind === 'titles' ? (
             <a className="original" href={url({ view: 'chapters' })}>
               Open Chapters
             </a>

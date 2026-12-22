@@ -120,7 +120,16 @@ ESSAY = {
 
 
 TITLES = {"titles": [{"chapter": "C1", "title": "Knee Pin Passing"}]}
+HELP = {
+    "meaning": "Your guard gets passed",
+    "other": "I cannot pass the guard",
+    "answered": True,
+    "paragraphs": [{"text": "Win the underhook early.", "evidence": ["S1", "G1"]}],
+    "techniques": [{"guide": "G1", "reason": "It keeps them from settling."}],
+}
 ANSWERS = {
+    "pick_schema.json": {"videos": ["V1"]},
+    "search_schema.json": HELP,
     "titles_schema.json": TITLES,
     "combine_schema.json": COMBINED,
     "match_schema.json": MATCH,
