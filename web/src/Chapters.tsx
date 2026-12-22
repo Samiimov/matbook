@@ -667,7 +667,7 @@ export function Chapters() {
             setCleaning(filtered.filter((i) => i.revision).map((i) => i.id))
           }
         >
-          Clean titles
+          Clean all titles shown
         </button>
         <small>
           Showing {filtered.length} of {list.length} videos
@@ -786,15 +786,30 @@ export function Chapters() {
                   settled={titles.settled}
                 />
               ))}
-            {!!pickable(item).length && (
+            {(!!item.revision || !!pickable(item).length) && (
               <div className="row">
-                <PickAll
-                  label={`Add all ${pickable(item).length} chapters to instructional`}
-                  name={item.name}
-                  picked={pickedOf(item)}
-                  total={pickable(item).length}
-                  onChange={(value) => pickAll([item], value)}
-                />
+                {!!item.revision && (
+                  <button
+                    className="chip"
+                    aria-label={`Clean titles: ${item.name}`}
+                    disabled={
+                      missing(item) ||
+                      titles.jobs.some((j) => j.videoId === item.id && j.active)
+                    }
+                    onClick={() => setCleaning([item.id])}
+                  >
+                    Clean titles
+                  </button>
+                )}
+                {!!pickable(item).length && (
+                  <PickAll
+                    label={`Add all ${pickable(item).length} chapters to instructional`}
+                    name={item.name}
+                    picked={pickedOf(item)}
+                    total={pickable(item).length}
+                    onChange={(value) => pickAll([item], value)}
+                  />
+                )}
               </div>
             )}
             {item.error && <p role="alert">{item.error}</p>}

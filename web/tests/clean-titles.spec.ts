@@ -108,7 +108,7 @@ const offer = {
 test('asks once, then the owner picks the titles', async ({ page }) => {
   const { live, calls } = await open(page)
   await page.goto('/?view=chapters')
-  await page.getByRole('button', { name: 'Clean titles' }).click()
+  await page.getByRole('button', { name: 'Clean all titles shown' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('1 Claude call · 2 titles in 1 video')
   await expect(dialog).toContainText('1 video left out')
@@ -162,4 +162,32 @@ test('keeps the old titles, and explains an empty result', async ({ page }) => {
   ]
   await page.reload()
   await expect(page.getByText('Titles: No better titles found.')).toBeVisible()
+})
+
+test('each indexed video has its own button, also on a closed card', async ({
+  page,
+}) => {
+  const { live } = await open(page)
+  await page.goto('/?view=chapters')
+  const button = page.getByRole('button', {
+    name: 'Clean titles: Camping/Vol 1.mp4',
+  })
+  await expect(page.getByRole('button', { name: 'Edit chapters' })).toHaveCount(
+    0,
+  )
+  const asked = page.waitForRequest('**/api/chapter-titles/preview')
+  await button.click()
+  expect((await asked).postDataJSON()).toEqual({ ids: [id] })
+  live.state = {
+    jobs: [{ videoId: id, active: true, error: null, ai: 'claude' }],
+    proposals: [],
+  }
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Confirm' })
+    .click()
+  await expect(button).toBeDisabled()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
 })
