@@ -283,6 +283,12 @@ export function Videos() {
                 <button className="chip" onClick={() => setIndexing([v])}>
                   Index video
                 </button>
+                <a
+                  className="original"
+                  href={url({ view: 'watch', video: v.id })}
+                >
+                  Watch
+                </a>
               </div>
             </article>
           ))}

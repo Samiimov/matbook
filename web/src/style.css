@@ -951,3 +951,12 @@ dialog li a {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.watch-title {
+  font-size: 28px;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.watch {
+  max-height: 78dvh;
+  background: #103634;
+}

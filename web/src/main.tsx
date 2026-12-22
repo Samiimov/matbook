@@ -3,6 +3,7 @@ import { Library } from './Library'
 import { Editor } from './Editor'
 import { Reader } from './Reader'
 import { Videos } from './Videos'
+import { Watch } from './Watch'
 import { Chapters } from './Chapters'
 import { Instructionals } from './Instructionals'
 import { FlowPage } from './FlowPage'
@@ -34,6 +35,7 @@ function App() {
   }, [id])
   function content() {
     if (view === 'videos') return <Videos />
+    if (view === 'watch') return <Watch />
     if (view === 'chapters') return <Chapters />
     if (view === 'instructionals') return <Instructionals />
     if (view === 'flowchart') return <FlowPage />
