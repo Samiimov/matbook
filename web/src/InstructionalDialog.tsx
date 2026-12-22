@@ -10,6 +10,7 @@ export type NewPart = {
 }
 type Existing = { id: string; name: string; instructor: string }
 const endpoint = '/api/instructionals'
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** The folder shared by every part, used as the suggested name. */
 function suggestedName(parts: NewPart[]) {
@@ -90,15 +91,21 @@ export function InstructionalDialog({
     >
       <fieldset disabled={busy}>
         <h2>{target ? 'Add to instructional' : 'Create instructional'}</h2>
-        {parts.map((p) => (
-          <p key={p.videoId + p.startMs}>
-            <strong>{p.title}</strong>
-            <br />
-            <small>
-              {p.name} · {clock(p.startMs)} – {clock(p.endMs)}
-            </small>
-          </p>
-        ))}
+        <details open={parts.length <= 6}>
+          <summary>
+            {count(parts.length, 'chapter')} from{' '}
+            {count(new Set(parts.map((p) => p.videoId)).size, 'video')}
+          </summary>
+          {parts.map((p) => (
+            <p key={p.videoId + p.startMs}>
+              <strong>{p.title}</strong>
+              <br />
+              <small>
+                {p.name} · {clock(p.startMs)} – {clock(p.endMs)}
+              </small>
+            </p>
+          ))}
+        </details>
         {!!existing.length && (
           <label>
             Add to existing

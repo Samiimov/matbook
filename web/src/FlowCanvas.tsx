@@ -224,6 +224,8 @@ export default function FlowCanvas({
           })}
           onNodeClick={(_, n) => setFocus(n.id === focus ? '' : n.id)}
           onPaneClick={() => setFocus('')}
+          // Matbook has one light look; following a dark system would hide the lines.
+          className="light"
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
@@ -263,7 +265,7 @@ export default function FlowCanvas({
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
-      <div className="row">
+      <div className="row flow-tools">
         <button
           className="chip"
           aria-pressed={editing}

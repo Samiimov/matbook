@@ -677,10 +677,20 @@ nav .links .count {
   padding: 10px 12px;
 }
 .instructional-bar {
-  margin: 10px 0;
+  /* Stays in reach while choosing chapters far down the list. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 14px 0;
+  padding: 10px 0;
+  background: #f6f5ef;
+  border-bottom: 1px solid #cdd8cf;
+}
+.pick-all {
+  gap: 8px;
 }
 .instructional-details {
-  margin: 0;
+  margin: 0 0 28px;
 }
 .chart-list {
   list-style: none;
@@ -695,6 +705,8 @@ nav .links .count {
 }
 .flow-canvas {
   height: 520px;
+  margin-top: 18px;
+  margin-bottom: 14px;
   width: 100%;
   border: 1px solid #cdd8cf;
   border-radius: 12px;
@@ -867,6 +879,12 @@ dialog li a {
 .page-section {
   border-top: 1px solid #cdd8cf;
 }
+.page-section[open] {
+  padding-bottom: 26px;
+}
+.page-section + h2 {
+  margin-top: 26px;
+}
 .page-section > summary h2 {
   display: inline;
   margin: 0;
@@ -899,7 +917,8 @@ dialog li a {
   margin: -18px 0 -50px;
 }
 .flow-page .flow-canvas {
-  height: calc(100dvh - 232px);
+  height: calc(100dvh - 252px);
+  margin-top: 0;
   min-height: 360px;
 }
 .essay article {
@@ -908,4 +927,18 @@ dialog li a {
 }
 .flow-canvas:not(.editing) .react-flow__handle {
   visibility: hidden;
+}
+/* Room between buttons and whatever is above or below them. */
+.row {
+  gap: 10px 12px;
+}
+.setting > .row:not(:empty),
+.setting > div > .row:not(:empty) {
+  margin-top: 12px;
+}
+.flow-tools {
+  margin-bottom: 10px;
+}
+.chart-details > .row {
+  margin-top: 4px;
 }
