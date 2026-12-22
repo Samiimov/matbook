@@ -193,30 +193,35 @@ export function Videos() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          {!words && (
-            <button
-              className="chip index-scope"
-              onClick={() => setIndexing(below)}
-            >
-              {folder ? 'Index folder' : 'Index entire library'}
-            </button>
+          {!words && !!below.length && (
+            <>
+              {folder && (
+                <p className="folder-count">
+                  {count(below.length, 'video')} · {analyzed(below)} analyzed
+                </p>
+              )}
+              <div className="folder-actions">
+                <button className="dark" onClick={() => setIndexing(below)}>
+                  {folder ? 'Index folder' : 'Index entire library'}
+                </button>
+                {folder && (
+                  <>
+                    <button className="dark" onClick={() => setTarget(folder)}>
+                      Analyze folder
+                    </button>
+                    <button className="dark" onClick={() => setBuilding(true)}>
+                      Turn into instructional
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
           )}
           {indexing && (
             <IndexPreview
               videos={indexing}
               close={() => setIndexing(undefined)}
             />
-          )}
-          {folder && !words && (
-            <button className="dark wide" onClick={() => setTarget(folder)}>
-              Analyze this folder · {count(below.length, 'video')} ·{' '}
-              {analyzed(below)} analyzed
-            </button>
-          )}
-          {folder && !words && !!below.length && (
-            <button className="chip wide" onClick={() => setBuilding(true)}>
-              Turn into instructional · find chapters, analyze and collect
-            </button>
           )}
           {building && (
             <BuildDialog

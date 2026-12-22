@@ -317,8 +317,15 @@ nav .links a {
 .setting {
   margin: 10px 0;
 }
-.index-scope {
-  margin-top: 10px;
+.folder-count {
+  margin: 14px 0 0;
+}
+/* Equal buttons side by side, or under each other on a phone. */
+.folder-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 12px 0 18px;
 }
 .chapter-heading {
   margin-bottom: 10px;
