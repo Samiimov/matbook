@@ -831,13 +831,22 @@ export function Chapters() {
                             {analysisLabels[result.status]}
                           </a>
                         )}
-                        {result?.drafts.map((d) => (
-                          <a key={d.id} href={url({ view: '', guide: d.id })}>
-                            {d.name}
-                          </a>
-                        ))}
                         {done && !result?.drafts.length && (
                           <small>No drafts found</small>
+                        )}
+                        {!!result?.drafts.length && (
+                          <ul
+                            className="chapter-techniques"
+                            aria-label={'Techniques in ' + chapter.title}
+                          >
+                            {result.drafts.map((d) => (
+                              <li key={d.id}>
+                                <a href={url({ view: '', guide: d.id })}>
+                                  {d.name} <span aria-hidden="true">→</span>
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
                         )}
                       </div>
                       {playing === id && (
